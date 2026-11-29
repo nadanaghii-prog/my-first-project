@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Exam Notebook</title>
@@ -14,7 +14,7 @@
 <script>
 /* "دفتر النجاح" — exam-period guidance for students. Elegant notebook style.
  * Concept stage: ?ar=16x9|9x16&frame=cover|serious|tip1|tip5|calm|end renders one key frame.
- * Fonts: El Messiri (titles), Almarai (body) — owner's choice. Arabic: Modern Standard.
+ * Fonts: El Messiri (titles), Almarai (body) — owner's choice. Language: English (British), left-to-right.
  */
 const Q = new URLSearchParams(location.search);
 const AR = Q.get("ar") || "16x9";
@@ -32,12 +32,12 @@ const C = {
 };
 const ink = (w = 4, col = C.ink) => `stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
 
-// ---------------- content (Modern Standard Arabic) ----------------
+// ---------------- content (English) ----------------
 const PAGES = {
-  serious: { num: "", title: "هذه الفترة مهمّة", body: ["كلُّ يومٍ فيها له أثره،", "وتعبُ اليوم… فرحةُ الغد."], doodle: "calendar" },
-  tip1: { num: "١", title: "نظِّم وقتك", body: ["ضع جدولًا واقعيًّا للمذاكرة،", "مادةً بعد مادة."], doodle: "schedule" },
-  tip5: { num: "٥", title: "أبعِد هاتفك", body: ["وقتُ المذاكرة لك وحدك،", "والرسائل يمكنها الانتظار."], doodle: "phone" },
-  calm: { num: "", title: "درجتك لا تحدّد قيمتك", body: ["اجتهادك هو ما يصنع الفرق…", "ونحن جميعًا إلى جانبك."], doodle: "sprout" },
+  serious: { num: "", title: ["This time matters"], body: ["Every day counts —", "today's effort is tomorrow's joy."], doodle: "calendar" },
+  tip1: { num: "1", title: ["Plan your time"], body: ["Make a realistic study timetable,", "one subject at a time."], doodle: "schedule" },
+  tip5: { num: "5", title: ["Put your phone away"], body: ["Study time is yours alone —", "messages can wait."], doodle: "phone" },
+  calm: { num: "", title: ["Your grade doesn't", "define you"], body: ["Your effort makes the difference,", "and we are all here for you."], doodle: "sprout" },
 };
 
 // ---------------- desk & props ----------------
@@ -84,7 +84,7 @@ function sticky(x, y, rot, col, text) {
   return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
     <rect x="-80" y="-80" width="160" height="160" fill="${col}"/>
     <rect x="-80" y="-80" width="160" height="26" fill="#000" opacity=".04"/>
-    <text x="0" y="12" text-anchor="middle" direction="rtl" font-family="El Messiri" font-weight="600" font-size="34" fill="${C.ink}">${text}</text></g>`;
+    <text x="0" y="12" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="30" fill="${C.ink}">${text}</text></g>`;
 }
 function fountainPen(x, y, rot) {
   return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
@@ -104,10 +104,10 @@ function coverClosed(x, y, w, h) {
     <rect x="${x + w * .12}" y="${y - 6}" width="18" height="${h + 12}" rx="6" fill="#26332f" opacity=".85"/>
     <rect x="${x + 40}" y="${y + 40}" width="${w - 80}" height="${h - 80}" rx="10" fill="none" stroke="${C.gold}" stroke-width="3" opacity=".8"/>
     <rect x="${x + 52}" y="${y + 52}" width="${w - 104}" height="${h - 104}" rx="8" fill="none" stroke="${C.gold}" stroke-width="1.5" opacity=".6"/>
-    <text x="${x + w / 2}" y="${y + h * .44}" text-anchor="middle" direction="rtl" font-family="El Messiri" font-weight="700" font-size="${w * .12}" fill="${C.goldL}">خطّتي</text>
-    <text x="${x + w / 2}" y="${y + h * .44 + w * .12}" text-anchor="middle" direction="rtl" font-family="El Messiri" font-weight="600" font-size="${w * .085}" fill="${C.goldL}">للامتحانات</text>
+    <text x="${x + w / 2}" y="${y + h * .44}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${w * .13}" fill="${C.goldL}">My Exam</text>
+    <text x="${x + w / 2}" y="${y + h * .44 + w * .12}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${w * .13}" fill="${C.goldL}">Plan</text>
     <path d="M ${x + w * .36} ${y + h * .6} L ${x + w * .64} ${y + h * .6}" stroke="${C.gold}" stroke-width="2"/>
-    <text x="${x + w / 2}" y="${y + h * .6 + w * .07}" text-anchor="middle" direction="rtl" font-family="Almarai" font-weight="700" font-size="${w * .042}" fill="#cfdcd5">خطوةً بخطوة</text>`;
+    <text x="${x + w / 2}" y="${y + h * .6 + w * .07}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="${w * .045}" fill="#cfdcd5" letter-spacing="3">STEP BY STEP</text>`;
 }
 function ruled(x, y, w, h, step = 46) {
   let s = "";
@@ -115,7 +115,7 @@ function ruled(x, y, w, h, step = 46) {
   return s;
 }
 function pageBase(x, y, w, h, side) {   // side: "right" | "left" | "single"
-  const marginX = side === "left" ? x + 60 : x + w - 60;
+  const marginX = side !== "right" ? x + 60 : x + w - 60;   // LTR: margin on the left
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${C.paper}"/>${ruled(x, y, w, h)}
     <path d="M ${marginX} ${y + 20} L ${marginX} ${y + h - 20}" stroke="${C.margin}" stroke-width="2"/>`;
 }
@@ -137,16 +137,18 @@ function singlePage(x, y, w, h) {   // portrait notebook (9:16)
 }
 
 // ---------------- page content ----------------
-function textBlock(page, rx, y, w, scale = 1) {   // rx = right edge (RTL)
-  const cx = rx - w / 2;
+function textBlock(page, lx, y, w, scale = 1) {   // lx = left edge (LTR)
   let s = "";
-  if (page.num) s += `<circle cx="${rx - 34 * scale}" cy="${y - 22 * scale}" r="${34 * scale}" fill="none" stroke="${C.gold}" stroke-width="3"/>
-      <text x="${rx - 34 * scale}" y="${y - 8 * scale}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${42 * scale}" fill="${C.gold}">${page.num}</text>`;
-  const tx = page.num ? rx - 90 * scale : rx;
-  s += `<text x="${tx}" y="${y}" text-anchor="start" direction="rtl" font-family="El Messiri" font-weight="700" font-size="${64 * scale}" fill="${C.ink}">${page.title}</text>`;
-  s += `<path d="M ${rx} ${y + 28 * scale} Q ${rx - w * .25} ${y + 38 * scale} ${rx - w * .5} ${y + 26 * scale}" stroke="${C.gold}" stroke-width="${4 * scale}" fill="none" stroke-linecap="round"/>`;
+  if (page.num) s += `<circle cx="${lx + 34 * scale}" cy="${y - 22 * scale}" r="${34 * scale}" fill="none" stroke="${C.gold}" stroke-width="3"/>
+      <text x="${lx + 34 * scale}" y="${y - 8 * scale}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${40 * scale}" fill="${C.gold}">${page.num}</text>`;
+  const tx = page.num ? lx + 90 * scale : lx;
+  page.title.forEach((line, i) => {
+    s += `<text x="${tx}" y="${y + i * 72 * scale}" font-family="El Messiri" font-weight="700" font-size="${62 * scale}" fill="${C.ink}">${line}</text>`;
+  });
+  const ty = y + (page.title.length - 1) * 72 * scale;
+  s += `<path d="M ${lx} ${ty + 28 * scale} Q ${lx + w * .25} ${ty + 38 * scale} ${lx + w * .5} ${ty + 26 * scale}" stroke="${C.gold}" stroke-width="${4 * scale}" fill="none" stroke-linecap="round"/>`;
   page.body.forEach((line, i) => {
-    s += `<text x="${rx}" y="${y + (110 + i * 64) * scale}" text-anchor="start" direction="rtl" font-family="Almarai" font-weight="700" font-size="${42 * scale}" fill="${C.body}">${line}</text>`;
+    s += `<text x="${lx}" y="${ty + (106 + i * 60) * scale}" font-family="Almarai" font-weight="700" font-size="${38 * scale}" fill="${C.body}">${line}</text>`;
   });
   return s;
 }
@@ -166,7 +168,7 @@ function doodle(kind, cx, cy, s = 1) {
       <path d="M ${-190 + 3 * 80 + 32} ${-90 + 3 * 70 - 2} l 8 18 l 20 2 l -15 13 l 5 20 l -18 -10 l -18 10 l 5 -20 l -15 -13 l 20 -2 Z" fill="${C.gold}"/>`);
   }
   if (kind === "schedule") {
-    const rows = ["رياضيات", "علوم", "لغة", "مراجعة"], cols = 4;
+    const rows = ["Maths", "Science", "English", "Review"], cols = 4;
     let t = `<rect x="-230" y="-170" width="460" height="360" rx="18" ${ink(4)}/>`;
     for (let i = 1; i < cols; i++) t += `<path d="M ${-230 + i * 115} -170 L ${-230 + i * 115} 190" ${ink(2.5)}/>`;
     for (let i = 1; i < 5; i++) t += `<path d="M -230 ${-170 + i * 72} L 230 ${-170 + i * 72}" ${ink(2.5)}/>`;
@@ -174,9 +176,9 @@ function doodle(kind, cx, cy, s = 1) {
     rows.forEach((r, i) => {
       const c = (i * 3 + 1) % cols;
       t += `<rect x="${-222 + c * 115}" y="${-92 + i * 72}" width="99" height="56" rx="10" fill="${fills[i]}"/>`;
-      t += `<text x="${-172 + c * 115}" y="${-56 + i * 72}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="22" fill="${C.ink}" style="direction:rtl">${r}</text>`;
+      t += `<text x="${-172 + c * 115}" y="${-56 + i * 72}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="22" fill="${C.ink}">${r}</text>`;
     });
-    ["أحد", "اثنين", "ثلاثاء", "أربعاء"].reverse().forEach((d, i) => t += `<text x="${-172 + i * 115}" y="-124" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="24" fill="${C.body}" style="direction:rtl">${d}</text>`);
+    ["Sun", "Mon", "Tue", "Wed"].forEach((d, i) => t += `<text x="${-172 + i * 115}" y="-124" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="24" fill="${C.body}">${d}</text>`);
     return g(t + `<path d="M 160 210 l 16 16 l 34 -34" ${ink(6, "#5f8a6c")}/>`);
   }
   if (kind === "phone") {
@@ -187,7 +189,7 @@ function doodle(kind, cx, cy, s = 1) {
       <text x="200" y="-250" font-family="El Messiri" font-weight="700" font-size="44" fill="${C.gold}">z</text>
       <text x="236" y="-290" font-family="El Messiri" font-weight="700" font-size="34" fill="${C.gold}">z</text>
       </g><circle cx="170" cy="120" r="62" fill="${C.butter}" opacity=".7"/><circle cx="170" cy="120" r="62" ${ink(4)}/><path d="M 170 120 L 170 80 M 170 120 L 198 134" ${ink(4)}/>
-      <text x="0" y="262" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="30" fill="${C.body}" style="direction:rtl">٤٥ دقيقة تركيز</text>`);
+      <text x="0" y="262" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="30" fill="${C.body}">45 min focus</text>`);
   }
   if (kind === "sprout") {
     return g(`<circle cx="0" cy="-20" r="190" fill="${C.mint}" opacity=".45"/>
@@ -210,12 +212,12 @@ function propsLayout() {
 function frame(name) {
   let body = "";
   if (name === "cover") {
-    body = AR === "16x9" ? coverClosed(700, 170, 560, 740) + fountainPen(1340, 820, -32) + sticky(420, 760, -6, C.butter, "أنا لها!")
-                         : coverClosed(170, 430, 740, 980) + fountainPen(700, 1560, -28) + sticky(220, 1480, -8, C.butter, "أنا لها!");
+    body = AR === "16x9" ? coverClosed(700, 170, 560, 740) + fountainPen(1340, 820, -32) + sticky(420, 760, -6, C.butter, "I've got this!")
+                         : coverClosed(170, 430, 740, 980) + fountainPen(700, 1560, -28) + sticky(220, 1480, -8, C.butter, "I've got this!");
   } else if (name === "end") {
-    const t = `<text x="${W / 2}" y="${AR === "16x9" ? 470 : 820}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 150 : 170}" fill="${C.ink}" style="direction:rtl">أنا لها</text>
-      <path d="M ${W / 2 + 150} ${AR === "16x9" ? 520 : 875} Q ${W / 2} ${AR === "16x9" ? 545 : 900} ${W / 2 - 150} ${AR === "16x9" ? 515 : 870}" ${ink(6, C.gold)}/>
-      <text x="${W / 2}" y="${AR === "16x9" ? 640 : 1010}" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="${AR === "16x9" ? 52 : 56}" fill="${C.body}" style="direction:rtl">بالتوفيق لجميع طلابنا</text>
+    const t = `<text x="${W / 2}" y="${AR === "16x9" ? 470 : 820}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 130 : 130}" fill="${C.ink}">I've got this</text>
+      <path d="M ${W / 2 - 220} ${AR === "16x9" ? 520 : 875} Q ${W / 2} ${AR === "16x9" ? 545 : 900} ${W / 2 + 220} ${AR === "16x9" ? 515 : 870}" ${ink(6, C.gold)}/>
+      <text x="${W / 2}" y="${AR === "16x9" ? 640 : 1010}" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="${AR === "16x9" ? 52 : 56}" fill="${C.body}">Good luck to all our students</text>
       <text x="${W / 2}" y="${AR === "16x9" ? 760 : 1160}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 48 : 54}" fill="${C.gold}" letter-spacing="1">Ellesmere College Riyadh</text>`;
     body = (AR === "16x9" ? `<rect x="560" y="200" width="800" height="680" fill="${C.paper}" filter="url(#soft)"/>${ruled(560, 200, 800, 680)}`
                           : `<rect x="110" y="520" width="860" height="860" fill="${C.paper}" filter="url(#soft)"/>${ruled(110, 520, 860, 860)}`) + t;
@@ -223,11 +225,11 @@ function frame(name) {
     const p = PAGES[name];
     if (AR === "16x9") {
       const cx = 960, cy = 545, pw = 610, ph = 790;
-      body = spread(cx, cy, pw, ph) + textBlock(p, cx + pw - 70, 300, pw - 140) + doodle(p.doodle, cx - pw / 2, cy + 20, 1.0)
-           + fountainPen(cx + 120, cy + 300, -24);
+      body = spread(cx, cy, pw, ph) + textBlock(p, cx - pw + 80, 300, pw - 140) + doodle(p.doodle, cx + pw / 2, cy + 20, 1.0)
+           + fountainPen(cx - 330, cy + 300, -24);
     } else {
       const x = 120, y = 330, w = 840, h = 1300;
-      body = singlePage(x, y, w, h) + textBlock(p, x + w - 70, y + 190, w - 140, 1.08) + doodle(p.doodle, x + w / 2, y + 870, 1.15);
+      body = singlePage(x, y, w, h) + textBlock(p, x + 90, y + 190, w - 140, 1.08) + doodle(p.doodle, x + w / 2, y + 870, 1.15);
     }
   }
   return `<defs>
