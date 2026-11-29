@@ -22,8 +22,8 @@ Every line below appears on screen exactly as written. No voiceover; calm piano 
 - *Drawing: a weekly timetable (Maths, Science, English, Review) coloured with highlighters.*
 
 **2 · Study with focus**
-- Short, focused sessions,
-- then a proper break.
+- Study in focused blocks,
+- and take a break when you need it.
 - *Drawing: an open book and a timer.*
 
 **3 · Sleep is part of studying**
@@ -39,7 +39,7 @@ Every line below appears on screen exactly as written. No voiceover; calm piano 
 **5 · Put your phone away**
 - Study time is yours alone —
 - messages can wait.
-- *Drawing: a phone face down and a "45 min focus" timer.*
+- *Drawing: a phone face down and a "Focus time" clock (no fixed duration).*
 
 **6 · Ask for help**
 - Not sure about something?

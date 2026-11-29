@@ -33,7 +33,7 @@
 
 ## النصايح التسعة (English)
 1. Plan your time: make a realistic study timetable, one subject at a time.
-2. Study with focus: short sessions, then a break.
+2. Study with focus: focused blocks, and a break when you need it (no fixed duration — there's no evidence for one length that suits every student).
 3. Sleep is part of studying: rest well, no all-nighters before an exam.
 4. Eat well and drink plenty of water.
 5. Put your phone away: study time is yours alone, messages can wait.
