@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<title>Exam Notebook</title>
+<link rel="stylesheet" href="../../fonts/fonts.css">
+<style>
+  html, body { margin: 0; padding: 0; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+/* "دفتر النجاح" — exam-period guidance for students. Elegant notebook style.
+ * Concept stage: ?ar=16x9|9x16&frame=cover|serious|tip1|tip5|calm|end renders one key frame.
+ * Fonts: El Messiri (titles), Almarai (body) — owner's choice. Arabic: Modern Standard.
+ */
+const Q = new URLSearchParams(location.search);
+const AR = Q.get("ar") || "16x9";
+const W = AR === "16x9" ? 1920 : 1080, H = AR === "16x9" ? 1080 : 1920;
+const svg = document.getElementById("stage");
+svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+
+// ---------------- palette ----------------
+const C = {
+  wood: "#e3c79d", woodD: "#cfae80", woodL: "#ecd6b3",
+  paper: "#fbf7ee", rule: "#d6dde4", margin: "#efc3b5",
+  cover: "#3f5f55", coverD: "#2f4a42", gold: "#c9a24a", goldL: "#e2c47a",
+  ink: "#2a3a52", body: "#4a5566",
+  mint: "#bfe3cf", peach: "#f7cdb0", butter: "#f6e3a1", lilac: "#d9cdea", blush: "#f2c9c1",
+};
+const ink = (w = 4, col = C.ink) => `stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
+
+// ---------------- content (Modern Standard Arabic) ----------------
+const PAGES = {
+  serious: { num: "", title: "هذه الفترة مهمّة", body: ["كلُّ يومٍ فيها له أثره،", "وتعبُ اليوم… فرحةُ الغد."], doodle: "calendar" },
+  tip1: { num: "١", title: "نظِّم وقتك", body: ["ضع جدولًا واقعيًّا للمذاكرة،", "مادةً بعد مادة."], doodle: "schedule" },
+  tip5: { num: "٥", title: "أبعِد هاتفك", body: ["وقتُ المذاكرة لك وحدك،", "والرسائل يمكنها الانتظار."], doodle: "phone" },
+  calm: { num: "", title: "درجتك لا تحدّد قيمتك", body: ["اجتهادك هو ما يصنع الفرق…", "ونحن جميعًا إلى جانبك."], doodle: "sprout" },
+};
+
+// ---------------- desk & props ----------------
+function desk() {
+  let grain = "";
+  for (let i = 0; i < 26; i++) {
+    const y = (i / 26) * H + Math.sin(i * 1.7) * 18;
+    grain += `<path d="M -50 ${y} C ${W * .3} ${y + 14 * Math.sin(i)}, ${W * .6} ${y - 18 * Math.cos(i * 1.3)}, ${W + 50} ${y + 6}" stroke="${i % 3 ? C.woodD : C.woodL}" stroke-width="${i % 4 ? 2 : 4}" fill="none" opacity="${i % 3 ? .35 : .5}"/>`;
+  }
+  return `<rect width="${W}" height="${H}" fill="${C.wood}"/>${grain}
+    <rect width="${W}" height="${H}" fill="url(#light)"/>`;
+}
+function glass(x, y, r = 70) {
+  return `<g filter="url(#soft)"><circle cx="${x}" cy="${y}" r="${r}" fill="#eaf4f7" opacity=".75"/></g>
+    <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#c7dde4" stroke-width="5"/>
+    <circle cx="${x}" cy="${y}" r="${r * .78}" fill="#d5ecf3" opacity=".8"/>
+    <path d="M ${x - r * .5} ${y - r * .35} A ${r * .62} ${r * .62} 0 0 1 ${x + r * .1} ${y - r * .62}" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" opacity=".9"/>`;
+}
+function plant(x, y, s = 1) {
+  let leaves = "";
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * 360 + (i % 2) * 20, L = (i % 2 ? 62 : 78) * s;
+    leaves += `<ellipse cx="0" cy="${-L / 2}" rx="${18 * s}" ry="${L / 2}" transform="rotate(${a})" fill="${i % 2 ? "#8fb39a" : "#7aa486"}" stroke="#5f8a6c" stroke-width="2"/>`;
+  }
+  return `<g filter="url(#soft)"><circle cx="${x}" cy="${y}" r="${80 * s}" fill="#d8cfc4"/></g>
+    <circle cx="${x}" cy="${y}" r="${80 * s}" fill="#efe7dc" stroke="#d8cdbf" stroke-width="4"/>
+    <g transform="translate(${x} ${y})">${leaves}<circle r="${12 * s}" fill="#a9c7a8"/></g>`;
+}
+function pencil(x, y, rot, len = 300, col = C.gold) {
+  return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
+    <rect x="0" y="-11" width="${len}" height="22" rx="4" fill="${col}"/>
+    <rect x="${len - 34}" y="-11" width="34" height="22" rx="4" fill="#f2b8b0"/>
+    <rect x="${len - 46}" y="-11" width="12" height="22" fill="#c8ccd2"/>
+    <path d="M 0 -11 L -34 0 L 0 11 Z" fill="#f1d9b8"/><path d="M -22 -4 L -34 0 L -22 4 Z" fill="${C.ink}"/>
+    <path d="M 6 -3 L ${len - 50} -3" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/></g>`;
+}
+function highlighter(x, y, rot, col) {
+  return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
+    <rect x="0" y="-18" width="190" height="36" rx="12" fill="#fdfdfb"/>
+    <rect x="150" y="-19" width="60" height="38" rx="12" fill="${col}"/>
+    <rect x="12" y="-18" width="80" height="36" fill="${col}" opacity=".55"/></g>`;
+}
+function sticky(x, y, rot, col, text) {
+  return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
+    <rect x="-80" y="-80" width="160" height="160" fill="${col}"/>
+    <rect x="-80" y="-80" width="160" height="26" fill="#000" opacity=".04"/>
+    <text x="0" y="12" text-anchor="middle" direction="rtl" font-family="El Messiri" font-weight="600" font-size="34" fill="${C.ink}">${text}</text></g>`;
+}
+function fountainPen(x, y, rot) {
+  return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
+    <path d="M 0 0 L 40 -10 L 40 10 Z" fill="${C.goldL}"/><path d="M 0 0 L 40 0" stroke="${C.ink}" stroke-width="2"/>
+    <rect x="40" y="-13" width="70" height="26" rx="6" fill="#1f2c3f"/>
+    <rect x="110" y="-15" width="190" height="30" rx="14" fill="#24344b"/>
+    <rect x="160" y="-16" width="10" height="32" fill="${C.gold}"/>
+    <path d="M 200 -15 L 280 -15" stroke="${C.gold}" stroke-width="4"/>
+    <path d="M 118 -6 L 290 -6" stroke="#fff" stroke-opacity=".25" stroke-width="4" stroke-linecap="round"/></g>`;
+}
+
+// ---------------- notebook ----------------
+function coverClosed(x, y, w, h) {
+  return `<g filter="url(#soft)"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="${C.coverD}"/></g>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="${C.cover}"/>
+    <rect x="${x + w - 26}" y="${y}" width="26" height="${h}" fill="${C.coverD}" opacity=".5"/>
+    <rect x="${x + w * .12}" y="${y - 6}" width="18" height="${h + 12}" rx="6" fill="#26332f" opacity=".85"/>
+    <rect x="${x + 40}" y="${y + 40}" width="${w - 80}" height="${h - 80}" rx="10" fill="none" stroke="${C.gold}" stroke-width="3" opacity=".8"/>
+    <rect x="${x + 52}" y="${y + 52}" width="${w - 104}" height="${h - 104}" rx="8" fill="none" stroke="${C.gold}" stroke-width="1.5" opacity=".6"/>
+    <text x="${x + w / 2}" y="${y + h * .44}" text-anchor="middle" direction="rtl" font-family="El Messiri" font-weight="700" font-size="${w * .12}" fill="${C.goldL}">خطّتي</text>
+    <text x="${x + w / 2}" y="${y + h * .44 + w * .12}" text-anchor="middle" direction="rtl" font-family="El Messiri" font-weight="600" font-size="${w * .085}" fill="${C.goldL}">للامتحانات</text>
+    <path d="M ${x + w * .36} ${y + h * .6} L ${x + w * .64} ${y + h * .6}" stroke="${C.gold}" stroke-width="2"/>
+    <text x="${x + w / 2}" y="${y + h * .6 + w * .07}" text-anchor="middle" direction="rtl" font-family="Almarai" font-weight="700" font-size="${w * .042}" fill="#cfdcd5">خطوةً بخطوة</text>`;
+}
+function ruled(x, y, w, h, step = 46) {
+  let s = "";
+  for (let ly = y + 110; ly < y + h - 30; ly += step) s += `<path d="M ${x + 30} ${ly} L ${x + w - 30} ${ly}" stroke="${C.rule}" stroke-width="2"/>`;
+  return s;
+}
+function pageBase(x, y, w, h, side) {   // side: "right" | "left" | "single"
+  const marginX = side === "left" ? x + 60 : x + w - 60;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${C.paper}"/>${ruled(x, y, w, h)}
+    <path d="M ${marginX} ${y + 20} L ${marginX} ${y + h - 20}" stroke="${C.margin}" stroke-width="2"/>`;
+}
+function spread(cx, cy, pw, ph) {   // open notebook, two pages
+  const x = cx - pw, y = cy - ph / 2;
+  return `<g filter="url(#soft)"><rect x="${x - 14}" y="${y - 14}" width="${pw * 2 + 28}" height="${ph + 28}" rx="20" fill="${C.coverD}"/></g>
+    <rect x="${x - 14}" y="${y - 14}" width="${pw * 2 + 28}" height="${ph + 28}" rx="20" fill="${C.cover}"/>
+    ${pageBase(x, y, pw, ph, "left")}${pageBase(cx, y, pw, ph, "right")}
+    <rect x="${cx - 40}" y="${y}" width="80" height="${ph}" fill="url(#spine)"/>
+    <path d="M ${cx + pw * .22} ${y + ph} l 0 70 l 16 -18 l 16 18 l 0 -70 Z" fill="${C.gold}"/>`;
+}
+function singlePage(x, y, w, h) {   // portrait notebook (9:16)
+  return `<g filter="url(#soft)"><rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" rx="22" fill="${C.coverD}"/></g>
+    <rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" rx="22" fill="${C.cover}"/>
+    <rect x="${x + 6}" y="${y + 6}" width="${w}" height="${h}" fill="#efe9dc"/>
+    ${pageBase(x, y, w, h, "single")}
+    <rect x="${x}" y="${y}" width="40" height="${h}" fill="url(#spineL)"/>
+    <path d="M ${x + w * .78} ${y + h} l 0 70 l 16 -18 l 16 18 l 0 -70 Z" fill="${C.gold}"/>`;
+}
+
+// ---------------- page content ----------------
+function textBlock(page, rx, y, w, scale = 1) {   // rx = right edge (RTL)
+  const cx = rx - w / 2;
+  let s = "";
+  if (page.num) s += `<circle cx="${rx - 34 * scale}" cy="${y - 22 * scale}" r="${34 * scale}" fill="none" stroke="${C.gold}" stroke-width="3"/>
+      <text x="${rx - 34 * scale}" y="${y - 8 * scale}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${42 * scale}" fill="${C.gold}">${page.num}</text>`;
+  const tx = page.num ? rx - 90 * scale : rx;
+  s += `<text x="${tx}" y="${y}" text-anchor="start" direction="rtl" font-family="El Messiri" font-weight="700" font-size="${64 * scale}" fill="${C.ink}">${page.title}</text>`;
+  s += `<path d="M ${rx} ${y + 28 * scale} Q ${rx - w * .25} ${y + 38 * scale} ${rx - w * .5} ${y + 26 * scale}" stroke="${C.gold}" stroke-width="${4 * scale}" fill="none" stroke-linecap="round"/>`;
+  page.body.forEach((line, i) => {
+    s += `<text x="${rx}" y="${y + (110 + i * 64) * scale}" text-anchor="start" direction="rtl" font-family="Almarai" font-weight="700" font-size="${42 * scale}" fill="${C.body}">${line}</text>`;
+  });
+  return s;
+}
+function doodle(kind, cx, cy, s = 1) {
+  const g = (inner) => `<g transform="translate(${cx} ${cy}) scale(${s})">${inner}</g>`;
+  if (kind === "calendar") {
+    let cells = "";
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+      const x = -190 + c * 80, y = -90 + r * 70;
+      cells += `<rect x="${x}" y="${y}" width="64" height="54" rx="8" ${ink(3)}/>`;
+      if (r * 5 + c < 11) cells += `<path d="M ${x + 16} ${y + 28} l 10 10 l 22 -22" ${ink(4, "#5f8a6c")}/>`;
+    }
+    return g(`<rect x="-210" y="-170" width="420" height="380" rx="20" fill="${C.butter}" opacity=".55"/>
+      <rect x="-210" y="-170" width="420" height="380" rx="20" ${ink(4)}/>
+      <path d="M -210 -110 L 210 -110" ${ink(4)}/><path d="M -120 -190 L -120 -150 M 120 -190 L 120 -150" ${ink(6)}/>
+      ${cells}<circle cx="${-190 + 3 * 80 + 32}" cy="${-90 + 3 * 70 + 27}" r="44" ${ink(4, C.gold)}/>
+      <path d="M ${-190 + 3 * 80 + 32} ${-90 + 3 * 70 - 2} l 8 18 l 20 2 l -15 13 l 5 20 l -18 -10 l -18 10 l 5 -20 l -15 -13 l 20 -2 Z" fill="${C.gold}"/>`);
+  }
+  if (kind === "schedule") {
+    const rows = ["رياضيات", "علوم", "لغة", "مراجعة"], cols = 4;
+    let t = `<rect x="-230" y="-170" width="460" height="360" rx="18" ${ink(4)}/>`;
+    for (let i = 1; i < cols; i++) t += `<path d="M ${-230 + i * 115} -170 L ${-230 + i * 115} 190" ${ink(2.5)}/>`;
+    for (let i = 1; i < 5; i++) t += `<path d="M -230 ${-170 + i * 72} L 230 ${-170 + i * 72}" ${ink(2.5)}/>`;
+    const fills = [C.mint, C.peach, C.lilac, C.butter];
+    rows.forEach((r, i) => {
+      const c = (i * 3 + 1) % cols;
+      t += `<rect x="${-222 + c * 115}" y="${-92 + i * 72}" width="99" height="56" rx="10" fill="${fills[i]}"/>`;
+      t += `<text x="${-172 + c * 115}" y="${-56 + i * 72}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="22" fill="${C.ink}" style="direction:rtl">${r}</text>`;
+    });
+    ["أحد", "اثنين", "ثلاثاء", "أربعاء"].reverse().forEach((d, i) => t += `<text x="${-172 + i * 115}" y="-124" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="24" fill="${C.body}" style="direction:rtl">${d}</text>`);
+    return g(t + `<path d="M 160 210 l 16 16 l 34 -34" ${ink(6, "#5f8a6c")}/>`);
+  }
+  if (kind === "phone") {
+    return g(`<g transform="translate(-70 0)"><rect x="-120" y="-220" width="240" height="430" rx="40" fill="${C.lilac}" opacity=".7"/>
+      <rect x="-120" y="-220" width="240" height="430" rx="40" ${ink(5)}/>
+      <rect x="-60" y="-180" width="80" height="80" rx="20" ${ink(4)}/><circle cx="-38" cy="-158" r="12" ${ink(3)}/><circle cx="-2" cy="-122" r="12" ${ink(3)}/>
+      <path d="M 140 -200 q 30 0 30 30 M 165 -235 q 55 0 55 55" ${ink(4, C.gold)}/>
+      <text x="200" y="-250" font-family="El Messiri" font-weight="700" font-size="44" fill="${C.gold}">z</text>
+      <text x="236" y="-290" font-family="El Messiri" font-weight="700" font-size="34" fill="${C.gold}">z</text>
+      </g><circle cx="170" cy="120" r="62" fill="${C.butter}" opacity=".7"/><circle cx="170" cy="120" r="62" ${ink(4)}/><path d="M 170 120 L 170 80 M 170 120 L 198 134" ${ink(4)}/>
+      <text x="0" y="262" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="30" fill="${C.body}" style="direction:rtl">٤٥ دقيقة تركيز</text>`);
+  }
+  if (kind === "sprout") {
+    return g(`<circle cx="0" cy="-20" r="190" fill="${C.mint}" opacity=".45"/>
+      <path d="M -170 150 Q 0 120 170 150" ${ink(5)}/>
+      <path d="M -120 150 L -95 230 L 95 230 L 120 150 Z" fill="${C.peach}" opacity=".8"/><path d="M -120 150 L -95 230 L 95 230 L 120 150 Z" ${ink(4)}/>
+      <path d="M 0 150 C 0 60 -10 0 0 -110" ${ink(5, "#5f8a6c")}/>
+      <path d="M 0 30 C -70 20 -110 -40 -90 -80 C -40 -70 -10 -20 0 30 Z" fill="#a9cba6"/><path d="M 0 30 C -70 20 -110 -40 -90 -80 C -40 -70 -10 -20 0 30 Z" ${ink(4, "#5f8a6c")}/>
+      <path d="M 0 -40 C 70 -50 110 -110 90 -150 C 40 -140 10 -90 0 -40 Z" fill="#a9cba6"/><path d="M 0 -40 C 70 -50 110 -110 90 -150 C 40 -140 10 -90 0 -40 Z" ${ink(4, "#5f8a6c")}/>
+      <path d="M 0 -110 l 0 0" ${ink(8, "#5f8a6c")}/>
+      <circle cx="130" cy="-170" r="30" fill="${C.goldL}"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i / 8 * Math.PI * 2; return `<path d="M ${130 + Math.cos(a) * 42} ${-170 + Math.sin(a) * 42} L ${130 + Math.cos(a) * 56} ${-170 + Math.sin(a) * 56}" ${ink(4, C.gold)}/>`; }).join("")}`);
+  }
+  return "";
+}
+
+// ---------------- frames ----------------
+function propsLayout() {
+  if (AR === "16x9") return `${plant(150, 150, 1.05)}${glass(1790, 170, 78)}${pencil(1700, 760, 105, 300)}${highlighter(90, 860, -20, C.mint)}${highlighter(170, 960, -8, C.peach)}`;
+  return `${plant(140, 150, .95)}${glass(950, 160, 72)}${pencil(640, 1790, 172, 330)}${highlighter(90, 1760, -12, C.mint)}`;
+}
+function frame(name) {
+  let body = "";
+  if (name === "cover") {
+    body = AR === "16x9" ? coverClosed(700, 170, 560, 740) + fountainPen(1340, 820, -32) + sticky(420, 760, -6, C.butter, "أنا لها!")
+                         : coverClosed(170, 430, 740, 980) + fountainPen(700, 1560, -28) + sticky(220, 1480, -8, C.butter, "أنا لها!");
+  } else if (name === "end") {
+    const t = `<text x="${W / 2}" y="${AR === "16x9" ? 470 : 820}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 150 : 170}" fill="${C.ink}" style="direction:rtl">أنا لها</text>
+      <path d="M ${W / 2 + 150} ${AR === "16x9" ? 520 : 875} Q ${W / 2} ${AR === "16x9" ? 545 : 900} ${W / 2 - 150} ${AR === "16x9" ? 515 : 870}" ${ink(6, C.gold)}/>
+      <text x="${W / 2}" y="${AR === "16x9" ? 640 : 1010}" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="${AR === "16x9" ? 52 : 56}" fill="${C.body}" style="direction:rtl">بالتوفيق لجميع طلابنا</text>
+      <text x="${W / 2}" y="${AR === "16x9" ? 760 : 1160}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 48 : 54}" fill="${C.gold}" letter-spacing="1">Ellesmere College Riyadh</text>`;
+    body = (AR === "16x9" ? `<rect x="560" y="200" width="800" height="680" fill="${C.paper}" filter="url(#soft)"/>${ruled(560, 200, 800, 680)}`
+                          : `<rect x="110" y="520" width="860" height="860" fill="${C.paper}" filter="url(#soft)"/>${ruled(110, 520, 860, 860)}`) + t;
+  } else {
+    const p = PAGES[name];
+    if (AR === "16x9") {
+      const cx = 960, cy = 545, pw = 610, ph = 790;
+      body = spread(cx, cy, pw, ph) + textBlock(p, cx + pw - 70, 300, pw - 140) + doodle(p.doodle, cx - pw / 2, cy + 20, 1.0)
+           + fountainPen(cx + 120, cy + 300, -24);
+    } else {
+      const x = 120, y = 330, w = 840, h = 1300;
+      body = singlePage(x, y, w, h) + textBlock(p, x + w - 70, y + 190, w - 140, 1.08) + doodle(p.doodle, x + w / 2, y + 870, 1.15);
+    }
+  }
+  return `<defs>
+    <radialGradient id="light" cx=".3" cy=".2" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#5a3b1c" stop-opacity=".22"/></radialGradient>
+    <linearGradient id="spine" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+    <linearGradient id="spineL" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".14"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#4a3216" flood-opacity=".22"/></filter>
+  </defs>${desk()}${propsLayout()}${body}`;
+}
+svg.innerHTML = frame(Q.get("frame") || "tip1");
+</script>
+</body>
+</html>
