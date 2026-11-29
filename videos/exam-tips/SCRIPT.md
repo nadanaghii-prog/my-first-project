@@ -24,7 +24,7 @@ Every line below appears on screen exactly as written. No voiceover; calm piano 
 **2 · Study with focus**
 - Study in focused blocks,
 - and take a break when you need it.
-- *Drawing: an open book and a timer.*
+- *Drawing: an open book and a cup of tea beside it (the break).*
 
 **3 · Sleep is part of studying**
 - A rested mind remembers more —
