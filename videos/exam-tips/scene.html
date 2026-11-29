@@ -7,18 +7,30 @@
 <style>
   html, body { margin: 0; padding: 0; background: #000; }
   svg { display: block; }
+  /* doodle colour fills fade in after the line art is drawn */
+  .dg :is(rect, circle, ellipse, path, polygon, text):not([fill="none"]) { opacity: var(--f, 1); }
 </style>
 </head>
 <body>
 <svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+<script src="motion.js"></script>
+<script src="timeline.js"></script>
 <script>
-/* "دفتر النجاح" — exam-period guidance for students. Elegant notebook style.
- * Concept stage: ?ar=16x9|9x16&frame=cover|serious|tip1|tip5|calm|end renders one key frame.
- * Fonts: El Messiri (titles), Almarai (body) — owner's choice. Language: English (British), left-to-right.
+/* "My Exam Plan" — exam-period guidance for Ellesmere College Riyadh students. Elegant notebook style.
+ * ?ar=16x9 (school screen) | 9x16 (school platform). Optional &frame=<page key> for a still, &t=<s> to seek.
+ * Fonts: El Messiri (titles), Almarai (body) — owner's choice. English (British), left-to-right.
+ * Script: SCRIPT.md · timing: timeline.js · motion (motion-designer skill):
+ *   cover opens and pages turn with slow in/out, a darker shade while half-turned and a small settle;
+ *   text writes left→right behind the fountain-pen nib; the pen lifts and travels on arcs between lines;
+ *   doodles draw line by line, then the highlighter fills arrive; desk props act (glass fills, phone flips);
+ *   a breathing circle runs at a real breathing pace; the whole camera breathes very slowly (moving hold).
  */
+const { clamp, progress, ease, arc, followThrough, spring } = Motion;
+const T = Timeline.build();
 const Q = new URLSearchParams(location.search);
 const AR = Q.get("ar") || "16x9";
 const W = AR === "16x9" ? 1920 : 1080, H = AR === "16x9" ? 1080 : 1920;
+window.VIDEO_W = W; window.VIDEO_H = H; window.DURATION = T.duration;
 const svg = document.getElementById("stage");
 svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
 
@@ -27,40 +39,66 @@ const C = {
   wood: "#e3c79d", woodD: "#cfae80", woodL: "#ecd6b3",
   paper: "#fbf7ee", rule: "#d6dde4", margin: "#efc3b5",
   cover: "#3f5f55", coverD: "#2f4a42", gold: "#c9a24a", goldL: "#e2c47a",
-  ink: "#2a3a52", body: "#4a5566",
+  ink: "#2a3a52", body: "#4a5566", green: "#5f8a6c",
   mint: "#bfe3cf", peach: "#f7cdb0", butter: "#f6e3a1", lilac: "#d9cdea", blush: "#f2c9c1",
 };
-const ink = (w = 4, col = C.ink) => `stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
+let DRAW_U = 1;   // line-art progress for doodles (0..1)
+const ink = (w = 4, col = C.ink) => `stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" fill="none"` +
+  (DRAW_U < 1 ? ` pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${(1 - DRAW_U).toFixed(3)}"` : "");
+const drawn = (u) => u < 1 ? ` pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${(1 - clamp(u)).toFixed(3)}"` : "";
 
-// ---------------- content (English) ----------------
-const PAGES = {
-  serious: { num: "", title: ["This time matters"], body: ["Every day counts —", "today's effort is tomorrow's joy."], doodle: "calendar" },
-  tip1: { num: "1", title: ["Plan your time"], body: ["Make a realistic study timetable,", "one subject at a time."], doodle: "schedule" },
-  tip5: { num: "5", title: ["Put your phone away"], body: ["Study time is yours alone —", "messages can wait."], doodle: "phone" },
-  calm: { num: "", title: ["Your grade doesn't", "define you"], body: ["Your effort makes the difference,", "and we are all here for you."], doodle: "sprout" },
+// ---------------- layout per format ----------------
+const L = AR === "16x9"
+  ? { cx: 960, cy: 545, pw: 610, ph: 790, textX: 960 - 610 + 75, textY: 300, textW: 500, ts: 1, dx: 960 + 305, dy: 565, ds: 1.0,
+      penRest: [960 - 330, 545 + 300], penCover: [1400, 840] }
+  : { x: 120, y: 330, w: 840, h: 1300, textX: 210, textY: 520, textW: 660, ts: 1.08, dx: 540, dy: 1200, ds: 1.15,
+      penRest: [780, 1540], penCover: [700, 1560] };
+
+// ---------------- text measuring (so the pen follows the real line ends) ----------------
+const STYLE = {
+  title: (s) => ({ font: "El Messiri", weight: 700, size: 62 * s }),
+  body: (s) => ({ font: "Almarai", weight: 700, size: 40 * s }),
+  endTitle: () => ({ font: "El Messiri", weight: 700, size: AR === "16x9" ? 104 : 120 }),
+  endBody: () => ({ font: "Almarai", weight: 800, size: AR === "16x9" ? 44 : 50 }),
+  school: () => ({ font: "El Messiri", weight: 700, size: AR === "16x9" ? 46 : 54 }),
+  num: (s) => ({ font: "El Messiri", weight: 700, size: 40 * s }),
 };
+const WIDTH = new Map();
+function measureAll() {
+  const items = [];
+  for (const key of T.ORDER) {
+    const c = T.CONTENT[key];
+    if (key === "end") { items.push([STYLE.endTitle(), c.title[0]], [STYLE.endBody(), c.body[0]], [STYLE.school(), c.school]); continue; }
+    c.title.forEach(x => items.push([STYLE.title(L.ts), x])); c.body.forEach(x => items.push([STYLE.body(L.ts), x]));
+  }
+  svg.innerHTML = items.map(([st, s], i) => `<text id="m${i}" font-family="${st.font}" font-weight="${st.weight}" font-size="${st.size}">${esc(s)}</text>`).join("");
+  items.forEach(([st, s], i) => WIDTH.set(st.font + st.weight + st.size + s, document.getElementById("m" + i).getComputedTextLength()));
+}
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const widthOf = (st, s) => WIDTH.get(st.font + st.weight + st.size + s) || s.length * st.size * 0.5;
 
 // ---------------- desk & props ----------------
 function desk() {
   let grain = "";
   for (let i = 0; i < 26; i++) {
     const y = (i / 26) * H + Math.sin(i * 1.7) * 18;
-    grain += `<path d="M -50 ${y} C ${W * .3} ${y + 14 * Math.sin(i)}, ${W * .6} ${y - 18 * Math.cos(i * 1.3)}, ${W + 50} ${y + 6}" stroke="${i % 3 ? C.woodD : C.woodL}" stroke-width="${i % 4 ? 2 : 4}" fill="none" opacity="${i % 3 ? .35 : .5}"/>`;
+    grain += `<path d="M -700 ${y} C ${W * .3} ${y + 14 * Math.sin(i)}, ${W * .6} ${y - 18 * Math.cos(i * 1.3)}, ${W + 700} ${y + 6}" stroke="${i % 3 ? C.woodD : C.woodL}" stroke-width="${i % 4 ? 2 : 4}" fill="none" opacity="${i % 3 ? .35 : .5}"/>`;
   }
-  return `<rect width="${W}" height="${H}" fill="${C.wood}"/>${grain}
-    <rect width="${W}" height="${H}" fill="url(#light)"/>`;
+  return `<rect x="-700" y="-700" width="${W + 1400}" height="${H + 1400}" fill="${C.wood}"/>${grain}`;
 }
-function glass(x, y, r = 70) {
+function glass(x, y, r, level, ripple) {
+  let rings = "";
+  if (ripple > 0) for (let k = 0; k < 3; k++) { const u = (ripple * 1.6 + k / 3) % 1; rings += `<circle cx="${x}" cy="${y}" r="${r * .75 * level * (0.2 + u * 0.8)}" fill="none" stroke="#fff" stroke-width="3" opacity="${(1 - u) * .7 * Math.min(1, ripple * 4)}"/>`; }
   return `<g filter="url(#soft)"><circle cx="${x}" cy="${y}" r="${r}" fill="#eaf4f7" opacity=".75"/></g>
     <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#c7dde4" stroke-width="5"/>
-    <circle cx="${x}" cy="${y}" r="${r * .78}" fill="#d5ecf3" opacity=".8"/>
+    <circle cx="${x}" cy="${y}" r="${r * .82 * level}" fill="#bfe0ec" opacity=".9"/>${rings}
     <path d="M ${x - r * .5} ${y - r * .35} A ${r * .62} ${r * .62} 0 0 1 ${x + r * .1} ${y - r * .62}" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" opacity=".9"/>`;
 }
 function plant(x, y, s = 1) {
   let leaves = "";
   for (let i = 0; i < 9; i++) {
-    const a = i / 9 * 360 + (i % 2) * 20, L = (i % 2 ? 62 : 78) * s;
-    leaves += `<ellipse cx="0" cy="${-L / 2}" rx="${18 * s}" ry="${L / 2}" transform="rotate(${a})" fill="${i % 2 ? "#8fb39a" : "#7aa486"}" stroke="#5f8a6c" stroke-width="2"/>`;
+    const a = i / 9 * 360 + (i % 2) * 20, Lf = (i % 2 ? 62 : 78) * s;
+    leaves += `<ellipse cx="0" cy="${-Lf / 2}" rx="${18 * s}" ry="${Lf / 2}" transform="rotate(${a})" fill="${i % 2 ? "#8fb39a" : "#7aa486"}" stroke="#5f8a6c" stroke-width="2"/>`;
   }
   return `<g filter="url(#soft)"><circle cx="${x}" cy="${y}" r="${80 * s}" fill="#d8cfc4"/></g>
     <circle cx="${x}" cy="${y}" r="${80 * s}" fill="#efe7dc" stroke="#d8cdbf" stroke-width="4"/>
@@ -69,177 +107,411 @@ function plant(x, y, s = 1) {
 function pencil(x, y, rot, len = 300, col = C.gold) {
   return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
     <rect x="0" y="-11" width="${len}" height="22" rx="4" fill="${col}"/>
-    <rect x="${len - 34}" y="-11" width="34" height="22" rx="4" fill="#f2b8b0"/>
-    <rect x="${len - 46}" y="-11" width="12" height="22" fill="#c8ccd2"/>
-    <path d="M 0 -11 L -34 0 L 0 11 Z" fill="#f1d9b8"/><path d="M -22 -4 L -34 0 L -22 4 Z" fill="${C.ink}"/>
-    <path d="M 6 -3 L ${len - 50} -3" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/></g>`;
+    <rect x="${len - 34}" y="-11" width="34" height="22" rx="4" fill="#f2b8b0"/><rect x="${len - 46}" y="-11" width="12" height="22" fill="#c8ccd2"/>
+    <path d="M 0 -11 L -34 0 L 0 11 Z" fill="#f1d9b8"/><path d="M -22 -4 L -34 0 L -22 4 Z" fill="${C.ink}"/></g>`;
 }
 function highlighter(x, y, rot, col) {
   return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
-    <rect x="0" y="-18" width="190" height="36" rx="12" fill="#fdfdfb"/>
-    <rect x="150" y="-19" width="60" height="38" rx="12" fill="${col}"/>
+    <rect x="0" y="-18" width="190" height="36" rx="12" fill="#fdfdfb"/><rect x="150" y="-19" width="60" height="38" rx="12" fill="${col}"/>
     <rect x="12" y="-18" width="80" height="36" fill="${col}" opacity=".55"/></g>`;
 }
 function sticky(x, y, rot, col, text) {
   return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
-    <rect x="-80" y="-80" width="160" height="160" fill="${col}"/>
-    <rect x="-80" y="-80" width="160" height="26" fill="#000" opacity=".04"/>
-    <text x="0" y="12" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="30" fill="${C.ink}">${text}</text></g>`;
+    <rect x="-85" y="-80" width="170" height="160" fill="${col}"/><rect x="-85" y="-80" width="170" height="26" fill="#000" opacity=".04"/>
+    <text x="0" y="12" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="30" fill="${C.ink}">${esc(text)}</text></g>`;
 }
-function fountainPen(x, y, rot) {
-  return `<g transform="translate(${x} ${y}) rotate(${rot})" filter="url(#soft)">
+function phone(x, y, rot, flip) {   // flip: 0 face up … 1 face down
+  const sx = Math.cos(Math.PI * flip), front = flip < 0.5;
+  const lift = Math.sin(Math.PI * flip);
+  const face = front
+    ? `<rect x="-62" y="-118" width="124" height="236" rx="22" fill="#1d2633"/><rect x="-54" y="-104" width="108" height="208" rx="14" fill="#33465f"/>
+       <rect x="-44" y="-80" width="88" height="22" rx="10" fill="#fff" opacity=".85"/><rect x="-44" y="-50" width="70" height="22" rx="10" fill="#fff" opacity=".6"/>
+       <circle cx="34" cy="-92" r="8" fill="#e8705a"/>`
+    : `<rect x="-62" y="-118" width="124" height="236" rx="22" fill="#cfc6dc"/><rect x="-44" y="-100" width="40" height="40" rx="12" fill="#bdb3cc"/>
+       <circle cx="-32" cy="-88" r="7" fill="#9d93ae"/><circle cx="-16" cy="-72" r="7" fill="#9d93ae"/>`;
+  return `<g transform="translate(${x} ${y - lift * 18}) rotate(${rot}) scale(${Math.max(0.02, Math.abs(sx)) * (1 + lift * .06)} ${1 + lift * .06})" filter="url(#soft)">${face}</g>`;
+}
+function fountainPen(x, y, rot, lift = 0) {
+  return `<g transform="translate(${x + lift * 16} ${y + lift * 22}) rotate(${rot})" opacity="${0.22 - lift * .08}" filter="url(#blur)">
+      <path d="M 0 0 L 40 -10 L 300 -15 L 300 15 L 40 10 Z" fill="#3b2a14"/></g>
+    <g transform="translate(${x} ${y - lift * 20}) rotate(${rot}) scale(${1 + lift * .04})">
     <path d="M 0 0 L 40 -10 L 40 10 Z" fill="${C.goldL}"/><path d="M 0 0 L 40 0" stroke="${C.ink}" stroke-width="2"/>
-    <rect x="40" y="-13" width="70" height="26" rx="6" fill="#1f2c3f"/>
-    <rect x="110" y="-15" width="190" height="30" rx="14" fill="#24344b"/>
-    <rect x="160" y="-16" width="10" height="32" fill="${C.gold}"/>
-    <path d="M 200 -15 L 280 -15" stroke="${C.gold}" stroke-width="4"/>
+    <rect x="40" y="-13" width="70" height="26" rx="6" fill="#1f2c3f"/><rect x="110" y="-15" width="190" height="30" rx="14" fill="#24344b"/>
+    <rect x="160" y="-16" width="10" height="32" fill="${C.gold}"/><path d="M 200 -15 L 280 -15" stroke="${C.gold}" stroke-width="4"/>
     <path d="M 118 -6 L 290 -6" stroke="#fff" stroke-opacity=".25" stroke-width="4" stroke-linecap="round"/></g>`;
 }
 
-// ---------------- notebook ----------------
-function coverClosed(x, y, w, h) {
-  return `<g filter="url(#soft)"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="${C.coverD}"/></g>
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="${C.cover}"/>
-    <rect x="${x + w - 26}" y="${y}" width="26" height="${h}" fill="${C.coverD}" opacity=".5"/>
-    <rect x="${x + w * .12}" y="${y - 6}" width="18" height="${h + 12}" rx="6" fill="#26332f" opacity=".85"/>
-    <rect x="${x + 40}" y="${y + 40}" width="${w - 80}" height="${h - 80}" rx="10" fill="none" stroke="${C.gold}" stroke-width="3" opacity=".8"/>
-    <rect x="${x + 52}" y="${y + 52}" width="${w - 104}" height="${h - 104}" rx="8" fill="none" stroke="${C.gold}" stroke-width="1.5" opacity=".6"/>
-    <text x="${x + w / 2}" y="${y + h * .44}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${w * .13}" fill="${C.goldL}">My Exam</text>
-    <text x="${x + w / 2}" y="${y + h * .44 + w * .12}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${w * .13}" fill="${C.goldL}">Plan</text>
-    <path d="M ${x + w * .36} ${y + h * .6} L ${x + w * .64} ${y + h * .6}" stroke="${C.gold}" stroke-width="2"/>
-    <text x="${x + w / 2}" y="${y + h * .6 + w * .07}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="${w * .045}" fill="#cfdcd5" letter-spacing="3">STEP BY STEP</text>`;
-}
+// ---------------- notebook parts ----------------
 function ruled(x, y, w, h, step = 46) {
   let s = "";
   for (let ly = y + 110; ly < y + h - 30; ly += step) s += `<path d="M ${x + 30} ${ly} L ${x + w - 30} ${ly}" stroke="${C.rule}" stroke-width="2"/>`;
   return s;
 }
-function pageBase(x, y, w, h, side) {   // side: "right" | "left" | "single"
-  const marginX = side !== "right" ? x + 60 : x + w - 60;   // LTR: margin on the left
+function paperPage(x, y, w, h, marginLeft = true) {
+  const mx = marginLeft ? x + 60 : x + w - 60;
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${C.paper}"/>${ruled(x, y, w, h)}
-    <path d="M ${marginX} ${y + 20} L ${marginX} ${y + h - 20}" stroke="${C.margin}" stroke-width="2"/>`;
+    <path d="M ${mx} ${y + 20} L ${mx} ${y + h - 20}" stroke="${C.margin}" stroke-width="2"/>`;
 }
-function spread(cx, cy, pw, ph) {   // open notebook, two pages
-  const x = cx - pw, y = cy - ph / 2;
-  return `<g filter="url(#soft)"><rect x="${x - 14}" y="${y - 14}" width="${pw * 2 + 28}" height="${ph + 28}" rx="20" fill="${C.coverD}"/></g>
-    <rect x="${x - 14}" y="${y - 14}" width="${pw * 2 + 28}" height="${ph + 28}" rx="20" fill="${C.cover}"/>
-    ${pageBase(x, y, pw, ph, "left")}${pageBase(cx, y, pw, ph, "right")}
-    <rect x="${cx - 40}" y="${y}" width="80" height="${ph}" fill="url(#spine)"/>
-    <path d="M ${cx + pw * .22} ${y + ph} l 0 70 l 16 -18 l 16 18 l 0 -70 Z" fill="${C.gold}"/>`;
-}
-function singlePage(x, y, w, h) {   // portrait notebook (9:16)
-  return `<g filter="url(#soft)"><rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" rx="22" fill="${C.coverD}"/></g>
-    <rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" rx="22" fill="${C.cover}"/>
-    <rect x="${x + 6}" y="${y + 6}" width="${w}" height="${h}" fill="#efe9dc"/>
-    ${pageBase(x, y, w, h, "single")}
-    <rect x="${x}" y="${y}" width="40" height="${h}" fill="url(#spineL)"/>
-    <path d="M ${x + w * .78} ${y + h} l 0 70 l 16 -18 l 16 18 l 0 -70 Z" fill="${C.gold}"/>`;
+function coverFace(x, y, w, h) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="${C.cover}"/>
+    <rect x="${x + w - 26}" y="${y}" width="26" height="${h}" fill="${C.coverD}" opacity=".5"/>
+    <rect x="${x + w * .1}" y="${y - 6}" width="18" height="${h + 12}" rx="6" fill="#26332f" opacity=".85"/>
+    <rect x="${x + 40}" y="${y + 40}" width="${w - 80}" height="${h - 80}" rx="10" fill="none" stroke="${C.gold}" stroke-width="3" opacity=".8"/>
+    <rect x="${x + 52}" y="${y + 52}" width="${w - 104}" height="${h - 104}" rx="8" fill="none" stroke="${C.gold}" stroke-width="1.5" opacity=".6"/>
+    <text x="${x + w / 2}" y="${y + h * .42}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${w * .13}" fill="${C.goldL}">My Exam</text>
+    <text x="${x + w / 2}" y="${y + h * .42 + w * .14}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${w * .13}" fill="${C.goldL}">Plan</text>
+    <path d="M ${x + w * .36} ${y + h * .62} L ${x + w * .64} ${y + h * .62}" stroke="${C.gold}" stroke-width="2"/>
+    <text x="${x + w / 2}" y="${y + h * .62 + w * .075}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="${w * .045}" fill="#cfdcd5" letter-spacing="3">STEP BY STEP</text>`;
 }
 
 // ---------------- page content ----------------
-function textBlock(page, lx, y, w, scale = 1) {   // lx = left edge (LTR)
-  let s = "";
-  if (page.num) s += `<circle cx="${lx + 34 * scale}" cy="${y - 22 * scale}" r="${34 * scale}" fill="none" stroke="${C.gold}" stroke-width="3"/>
-      <text x="${lx + 34 * scale}" y="${y - 8 * scale}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${40 * scale}" fill="${C.gold}">${page.num}</text>`;
-  const tx = page.num ? lx + 90 * scale : lx;
-  page.title.forEach((line, i) => {
-    s += `<text x="${tx}" y="${y + i * 72 * scale}" font-family="El Messiri" font-weight="700" font-size="${62 * scale}" fill="${C.ink}">${line}</text>`;
-  });
-  const ty = y + (page.title.length - 1) * 72 * scale;
-  s += `<path d="M ${lx} ${ty + 28 * scale} Q ${lx + w * .25} ${ty + 38 * scale} ${lx + w * .5} ${ty + 26 * scale}" stroke="${C.gold}" stroke-width="${4 * scale}" fill="none" stroke-linecap="round"/>`;
-  page.body.forEach((line, i) => {
-    s += `<text x="${lx}" y="${ty + (106 + i * 60) * scale}" font-family="Almarai" font-weight="700" font-size="${38 * scale}" fill="${C.body}">${line}</text>`;
-  });
-  return s;
+let CLIP = 0;
+function writtenText(str, st, x, y, u, fill, anchorMiddle = false, maxW = 1e9) {
+  if (u <= 0) return "";
+  const wFull = widthOf(st, str), k = Math.min(1, maxW / wFull), size = st.size * k, w = wFull * k;
+  const x0 = anchorMiddle ? x - w / 2 : x;
+  const attrs = `font-family="${st.font}" font-weight="${st.weight}" font-size="${size.toFixed(1)}" fill="${fill}"`;
+  if (u >= 1) return `<text x="${x0}" y="${y}" ${attrs}>${esc(str)}</text>`;
+  const id = "c" + (CLIP++);
+  return `<clipPath id="${id}"><rect x="${x0 - 12}" y="${y - size * 1.2}" width="${w * u + 12}" height="${size * 1.7}"/></clipPath>
+    <text x="${x0}" y="${y}" ${attrs} clip-path="url(#${id})">${esc(str)}</text>`;
 }
-function doodle(kind, cx, cy, s = 1) {
+// progress of a scheduled window (live) or 1 (already finished)
+const prog = (t, win, live) => !win ? 0 : (live ? clamp((t - win.t0) / (win.t1 - win.t0)) : 1);
+
+function textPart(page, t, live) {
+  const c = T.CONTENT[page.key], s = L.ts;
+  if (page.key === "end") return endText(page, t, live, "text");
+  let out = "", x = L.textX, y = L.textY;
+  if (c.num) {
+    const u = prog(t, page.title[0], live);
+    out += `<circle cx="${x + 34 * s}" cy="${y - 22 * s}" r="${34 * s}" fill="none" stroke="${C.gold}" stroke-width="3"${drawn(u * 1.6)}/>`;
+    if (u > 0.3) out += `<text x="${x + 34 * s}" y="${y - 8 * s}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${40 * s}" fill="${C.gold}" opacity="${clamp((u - .3) * 3)}">${c.num}</text>`;
+    x += 90 * s;
+  }
+  c.title.forEach((line, i) => out += writtenText(line, STYLE.title(s), x, y + i * 72 * s, prog(t, page.title[i], live), C.ink, false, L.textW - (x - L.textX)));
+  const ty = y + (c.title.length - 1) * 72 * s;
+  const uu = prog(t, page.underline, live);
+  if (uu > 0) out += `<path d="M ${L.textX} ${ty + 28 * s} Q ${L.textX + L.textW * .25} ${ty + 38 * s} ${L.textX + L.textW * .5} ${ty + 26 * s}" stroke="${C.gold}" stroke-width="${4 * s}" fill="none" stroke-linecap="round"${drawn(uu)}/>`;
+  c.body.forEach((line, i) => out += writtenText(line, STYLE.body(s), L.textX, ty + (106 + i * 60) * s, prog(t, page.body[i], live), C.body, false, L.textW));
+  return out;
+}
+function endText(page, t, live, part) {
+  const c = T.CONTENT.end;
+  const tU = prog(t, page.title[0], live), uU = prog(t, page.underline, live), bU = prog(t, page.body[0], live), sU = prog(t, page.school, live);
+  const title = (x, y) => writtenText(c.title[0], STYLE.endTitle(), x, y, tU, C.ink, true, AR === "16x9" ? 520 : 760)
+    + (uU > 0 ? `<path d="M ${x - 190} ${y + 40} Q ${x} ${y + 64} ${x + 190} ${y + 36}" stroke="${C.gold}" stroke-width="6" fill="none" stroke-linecap="round"${drawn(uU)}/>` : "");
+  const rest = (x, y) => writtenText(c.body[0], STYLE.endBody(), x, y, bU, C.body, true, AR === "16x9" ? 520 : 760)
+    + (sU > 0 ? `<path d="M ${x - 70} ${y + 50} L ${x + 70} ${y + 50}" stroke="${C.gold}" stroke-width="2" opacity="${sU}"/>` : "")
+    + writtenText(c.school, STYLE.school(), x, y + 120, sU, C.gold, true, AR === "16x9" ? 520 : 760);
+  if (AR === "16x9") return part === "text" ? title(L.cx - L.pw / 2, L.cy + 10) : rest(L.cx + L.pw / 2, L.cy - 30);
+  return part === "text" ? title(540, 760) + rest(540, 940) : "";
+}
+
+function doodlePart(page, t, live) {
+  const c = T.CONTENT[page.key];
+  if (page.key === "end") return AR === "16x9" ? endText(page, t, live, "doodle") : "";
+  if (c.doodle === "breathe") return breathing(page, t, live);
+  if (!page.draw) return "";
+  const du = prog(t, page.draw, live), fu = prog(t, page.fill, live);
+  if (du <= 0) return "";
+  DRAW_U = ease.inOutSine(du);
+  const g = doodle(c.doodle, L.dx, L.dy, L.ds, t);
+  DRAW_U = 1;
+  return `<g class="dg" style="--f:${ease.outCubic(fu).toFixed(3)}">${g}</g>`;
+}
+function breathing(page, t, live) {
+  const s = L.ds, cx = L.dx, cy = L.dy - 30 * s;
+  const appear = live ? ease.outCubic(progress(t, page.breathStart, 0.6)) : 1;
+  if (appear <= 0) return "";
+  let amt = 0, label = "", lu = 0;
+  for (const b of page.breath) {
+    if (live && t >= b.t0 && t < b.t1) { const u = (t - b.t0) / (b.t1 - b.t0); amt = b.phase === "in" ? ease.inOutSine(u) : 1 - ease.inOutSine(u); label = b.phase === "in" ? "Breathe in…" : "Breathe out…"; lu = Math.min(1, u * 4, (1 - u) * 6); }
+  }
+  if (!live) { amt = 0.35; label = ""; }
+  const r = (95 + 95 * amt) * s;
+  return `<g opacity="${appear}">
+    <circle cx="${cx}" cy="${cy}" r="${r + 26 * s}" fill="${C.mint}" opacity="${0.25 + amt * .2}"/>
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${C.mint}" opacity=".75"/>
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.green}" stroke-width="${4 * s}"/>
+    <circle cx="${cx}" cy="${cy}" r="${70 * s}" fill="none" stroke="${C.gold}" stroke-width="${2 * s}" stroke-dasharray="4 10" opacity=".7"/>
+    ${label ? `<text x="${cx}" y="${cy + 290 * s}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${50 * s}" fill="${C.ink}" opacity="${lu}">${label}</text>` : ""}
+  </g>`;
+}
+
+// ---------------- doodles (line art; fills fade in via --f) ----------------
+function doodle(kind, cx, cy, s, t) {
   const g = (inner) => `<g transform="translate(${cx} ${cy}) scale(${s})">${inner}</g>`;
+  const lbl = (x, y, txt, size = 22, w = 700, col = C.ink) => `<text x="${x}" y="${y}" text-anchor="middle" font-family="Almarai" font-weight="${w}" font-size="${size}" fill="${col}">${esc(txt)}</text>`;
   if (kind === "calendar") {
     let cells = "";
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
-      const x = -190 + c * 80, y = -90 + r * 70;
+    for (let r = 0; r < 4; r++) for (let c2 = 0; c2 < 5; c2++) {
+      const x = -190 + c2 * 80, y = -90 + r * 70;
       cells += `<rect x="${x}" y="${y}" width="64" height="54" rx="8" ${ink(3)}/>`;
-      if (r * 5 + c < 11) cells += `<path d="M ${x + 16} ${y + 28} l 10 10 l 22 -22" ${ink(4, "#5f8a6c")}/>`;
+      if (r * 5 + c2 < 11) cells += `<path d="M ${x + 16} ${y + 28} l 10 10 l 22 -22" ${ink(4, C.green)}/>`;
     }
-    return g(`<rect x="-210" y="-170" width="420" height="380" rx="20" fill="${C.butter}" opacity=".55"/>
+    return g(`<rect x="-210" y="-170" width="420" height="380" rx="20" fill="${C.butter}" fill-opacity=".55"/>
       <rect x="-210" y="-170" width="420" height="380" rx="20" ${ink(4)}/>
       <path d="M -210 -110 L 210 -110" ${ink(4)}/><path d="M -120 -190 L -120 -150 M 120 -190 L 120 -150" ${ink(6)}/>
-      ${cells}<circle cx="${-190 + 3 * 80 + 32}" cy="${-90 + 3 * 70 + 27}" r="44" ${ink(4, C.gold)}/>
-      <path d="M ${-190 + 3 * 80 + 32} ${-90 + 3 * 70 - 2} l 8 18 l 20 2 l -15 13 l 5 20 l -18 -10 l -18 10 l 5 -20 l -15 -13 l 20 -2 Z" fill="${C.gold}"/>`);
+      ${cells}<circle cx="82" cy="147" r="44" ${ink(4, C.gold)}/>
+      <path d="M 82 118 l 8 18 l 20 2 l -15 13 l 5 20 l -18 -10 l -18 10 l 5 -20 l -15 -13 l 20 -2 Z" fill="${C.gold}"/>`);
   }
   if (kind === "schedule") {
     const rows = ["Maths", "Science", "English", "Review"], cols = 4;
-    let t = `<rect x="-230" y="-170" width="460" height="360" rx="18" ${ink(4)}/>`;
-    for (let i = 1; i < cols; i++) t += `<path d="M ${-230 + i * 115} -170 L ${-230 + i * 115} 190" ${ink(2.5)}/>`;
-    for (let i = 1; i < 5; i++) t += `<path d="M -230 ${-170 + i * 72} L 230 ${-170 + i * 72}" ${ink(2.5)}/>`;
+    let tt = `<rect x="-230" y="-170" width="460" height="360" rx="18" ${ink(4)}/>`;
+    for (let i = 1; i < cols; i++) tt += `<path d="M ${-230 + i * 115} -170 L ${-230 + i * 115} 190" ${ink(2.5)}/>`;
+    for (let i = 1; i < 5; i++) tt += `<path d="M -230 ${-170 + i * 72} L 230 ${-170 + i * 72}" ${ink(2.5)}/>`;
     const fills = [C.mint, C.peach, C.lilac, C.butter];
-    rows.forEach((r, i) => {
-      const c = (i * 3 + 1) % cols;
-      t += `<rect x="${-222 + c * 115}" y="${-92 + i * 72}" width="99" height="56" rx="10" fill="${fills[i]}"/>`;
-      t += `<text x="${-172 + c * 115}" y="${-56 + i * 72}" text-anchor="middle" font-family="Almarai" font-weight="700" font-size="22" fill="${C.ink}">${r}</text>`;
-    });
-    ["Sun", "Mon", "Tue", "Wed"].forEach((d, i) => t += `<text x="${-172 + i * 115}" y="-124" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="24" fill="${C.body}">${d}</text>`);
-    return g(t + `<path d="M 160 210 l 16 16 l 34 -34" ${ink(6, "#5f8a6c")}/>`);
+    rows.forEach((r, i) => { const c2 = (i * 3 + 1) % cols;
+      tt += `<rect x="${-222 + c2 * 115}" y="${-92 + i * 72}" width="99" height="56" rx="10" fill="${fills[i]}"/>` + lbl(-172 + c2 * 115, -56 + i * 72, r); });
+    ["Sun", "Mon", "Tue", "Wed"].forEach((d, i) => tt += lbl(-172 + i * 115, -124, d, 24, 800, C.body));
+    return g(tt + `<path d="M 160 210 l 16 16 l 34 -34" ${ink(6, C.green)}/>`);
+  }
+  if (kind === "bookTea") {
+    const steam = [0, 1, 2].map(i => { const ph = t * 1.2 + i * 2; return `<path d="M ${150 + i * 26} ${-60} q ${12 * Math.sin(ph)} -26 0 -50 q ${-12 * Math.sin(ph)} -24 0 -48" ${ink(3.5, "#b9a58c")} opacity="${0.6 + 0.4 * Math.sin(ph)}"/>`; }).join("");
+    return g(`<path d="M -240 -120 Q -130 -150 -10 -110 L -10 150 Q -130 115 -240 140 Z" fill="${C.lilac}" fill-opacity=".55"/>
+      <path d="M -10 -110 Q 90 -150 170 -120 L 170 140 Q 90 115 -10 150 Z" fill="${C.mint}" fill-opacity=".45"/>
+      <path d="M -240 -120 Q -130 -150 -10 -110 Q 90 -150 170 -120 L 170 140 Q 90 115 -10 150 Q -130 115 -240 140 Z" ${ink(4)}/>
+      <path d="M -10 -110 L -10 150" ${ink(3)}/>
+      <path d="M -210 -70 L -40 -60 M -210 -30 L -40 -20 M -210 10 L -40 20 M 20 -60 L 140 -70 M 20 -20 L 140 -30" ${ink(3, "#8a96a8")}/>
+      <ellipse cx="190" cy="130" rx="80" ry="22" fill="${C.peach}" fill-opacity=".6"/><ellipse cx="190" cy="130" rx="80" ry="22" ${ink(3.5)}/>
+      <path d="M 130 10 L 140 110 Q 175 130 210 110 L 220 10 Z" fill="#fff" fill-opacity=".9"/><path d="M 130 10 L 140 110 Q 175 130 210 110 L 220 10 Z" ${ink(4)}/>
+      <ellipse cx="175" cy="10" rx="45" ry="12" fill="#c9915a" fill-opacity=".7"/><ellipse cx="175" cy="10" rx="45" ry="12" ${ink(3.5)}/>
+      <path d="M 220 30 q 34 4 30 34 q -4 26 -36 22" ${ink(4)}/>${steam}`);
+  }
+  if (kind === "moon") {
+    const tw = i => 0.6 + 0.4 * Math.sin(t * 2 + i * 1.7);
+    const star = (x, y, r, i) => `<path d="M ${x} ${y - r} L ${x + r * .3} ${y - r * .3} L ${x + r} ${y} L ${x + r * .3} ${y + r * .3} L ${x} ${y + r} L ${x - r * .3} ${y + r * .3} L ${x - r} ${y} L ${x - r * .3} ${y - r * .3} Z" fill="${C.gold}" opacity="${tw(i)}"/>`;
+    return g(`<circle cx="-40" cy="-60" r="190" fill="${C.lilac}" fill-opacity=".45"/>
+      <path d="M -60 -190 A 120 120 0 1 0 60 -10 A 95 95 0 1 1 -60 -190 Z" fill="${C.butter}" fill-opacity=".9"/>
+      <path d="M -60 -190 A 120 120 0 1 0 60 -10 A 95 95 0 1 1 -60 -190 Z" ${ink(4)}/>
+      ${star(120, -170, 22, 0)}${star(170, -60, 14, 1)}${star(-190, -150, 16, 2)}${star(90, -110, 10, 3)}
+      <rect x="-200" y="110" width="400" height="110" rx="50" fill="#fff" fill-opacity=".9"/><rect x="-200" y="110" width="400" height="110" rx="50" ${ink(4)}/>
+      <path d="M -140 140 Q -100 125 -60 140" ${ink(3, "#8a96a8")}/>
+      <text x="150" y="80" font-family="El Messiri" font-weight="700" font-size="44" fill="${C.ink}">z</text>
+      <text x="185" y="40" font-family="El Messiri" font-weight="700" font-size="32" fill="${C.ink}">z</text>`);
+  }
+  if (kind === "apple") {
+    return g(`<circle cx="0" cy="0" r="200" fill="${C.blush}" fill-opacity=".35"/>
+      <path d="M -10 -80 C -120 -140 -210 -40 -170 80 C -140 170 -60 200 0 170 C 60 200 140 170 170 80 C 210 -40 120 -140 10 -80 Z" fill="#e8705a" fill-opacity=".85"/>
+      <path d="M -10 -80 C -120 -140 -210 -40 -170 80 C -140 170 -60 200 0 170 C 60 200 140 170 170 80 C 210 -40 120 -140 10 -80 Z" ${ink(4.5)}/>
+      <path d="M 0 -80 C 0 -120 10 -150 30 -170" ${ink(5)}/>
+      <path d="M 20 -130 C 60 -190 130 -180 140 -150 C 100 -110 50 -110 20 -130 Z" fill="#a9cba6"/><path d="M 20 -130 C 60 -190 130 -180 140 -150 C 100 -110 50 -110 20 -130 Z" ${ink(4, C.green)}/>
+      <path d="M -110 -20 C -120 20 -110 60 -90 90" ${ink(6, "#fff")} opacity=".7"/>
+      <path d="M 210 40 C 185 80 185 110 210 120 C 235 110 235 80 210 40 Z" fill="#bfe0ec"/><path d="M 210 40 C 185 80 185 110 210 120 C 235 110 235 80 210 40 Z" ${ink(3.5)}/>`);
   }
   if (kind === "phone") {
-    return g(`<g transform="translate(-70 0)"><rect x="-120" y="-220" width="240" height="430" rx="40" fill="${C.lilac}" opacity=".7"/>
+    return g(`<g transform="translate(-70 0)"><rect x="-120" y="-220" width="240" height="430" rx="40" fill="${C.lilac}" fill-opacity=".7"/>
       <rect x="-120" y="-220" width="240" height="430" rx="40" ${ink(5)}/>
       <rect x="-60" y="-180" width="80" height="80" rx="20" ${ink(4)}/><circle cx="-38" cy="-158" r="12" ${ink(3)}/><circle cx="-2" cy="-122" r="12" ${ink(3)}/>
-      <path d="M 140 -200 q 30 0 30 30 M 165 -235 q 55 0 55 55" ${ink(4, C.gold)}/>
-      <text x="200" y="-250" font-family="El Messiri" font-weight="700" font-size="44" fill="${C.gold}">z</text>
-      <text x="236" y="-290" font-family="El Messiri" font-weight="700" font-size="34" fill="${C.gold}">z</text>
-      </g><circle cx="170" cy="120" r="62" fill="${C.butter}" opacity=".7"/><circle cx="170" cy="120" r="62" ${ink(4)}/><path d="M 170 120 L 170 80 M 170 120 L 198 134" ${ink(4)}/>
-      <text x="0" y="262" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="30" fill="${C.body}">Focus time</text>`);
+      <path d="M 140 -200 q 30 0 30 30 M 165 -235 q 55 0 55 55" ${ink(4, C.gold)}/></g>
+      <circle cx="170" cy="120" r="62" fill="${C.butter}" fill-opacity=".7"/><circle cx="170" cy="120" r="62" ${ink(4)}/><path d="M 170 120 L 170 80 M 170 120 L 198 134" ${ink(4)}/>
+      ${lbl(0, 262, "Focus time", 30, 800, C.body)}`);
+  }
+  if (kind === "hand") {
+    return g(`<circle cx="-20" cy="10" r="200" fill="${C.mint}" fill-opacity=".35"/>
+      <path d="M -120 200 L -120 40 C -120 20 -150 -10 -150 -40 C -150 -60 -125 -62 -115 -45 L -95 -10 L -95 -150 C -95 -175 -60 -175 -60 -150 L -60 -60 L -60 -175 C -60 -200 -25 -200 -25 -175 L -25 -60 L -25 -160 C -25 -185 10 -185 10 -160 L 10 -50 L 10 -120 C 10 -145 45 -145 45 -120 L 45 60 C 45 120 20 160 20 200 Z" fill="#f3d2b8" fill-opacity=".9"/>
+      <path d="M -120 200 L -120 40 C -120 20 -150 -10 -150 -40 C -150 -60 -125 -62 -115 -45 L -95 -10 L -95 -150 C -95 -175 -60 -175 -60 -150 L -60 -60 L -60 -175 C -60 -200 -25 -200 -25 -175 L -25 -60 L -25 -160 C -25 -185 10 -185 10 -160 L 10 -50 L 10 -120 C 10 -145 45 -145 45 -120 L 45 60 C 45 120 20 160 20 200" ${ink(4.5)}/>
+      <path d="M 80 -210 h 150 a 30 30 0 0 1 30 30 v 80 a 30 30 0 0 1 -30 30 h -90 l -40 36 l 6 -36 h -26 a 30 30 0 0 1 -30 -30 v -80 a 30 30 0 0 1 30 -30 Z" fill="${C.butter}" fill-opacity=".8"/>
+      <path d="M 80 -210 h 150 a 30 30 0 0 1 30 30 v 80 a 30 30 0 0 1 -30 30 h -90 l -40 36 l 6 -36 h -26 a 30 30 0 0 1 -30 -30 v -80 a 30 30 0 0 1 30 -30 Z" ${ink(4)}/>
+      <text x="155" y="-112" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="84" fill="${C.gold}">?</text>`);
+  }
+  if (kind === "exam") {
+    let rows = "";
+    for (let i = 0; i < 4; i++) {
+      const y = -120 + i * 72;
+      rows += `<rect x="-150" y="${y}" width="34" height="34" rx="6" ${ink(3.5)}/><path d="M -90 ${y + 17} L ${60 - i * 25} ${y + 17}" ${ink(3, "#8a96a8")}/>`;
+      if (i < 3) rows += `<path d="M -144 ${y + 18} l 9 9 l 18 -20" ${ink(4.5, C.green)}/>`;
+    }
+    return g(`<rect x="-200" y="-230" width="380" height="460" rx="14" fill="#fff" fill-opacity=".95"/>
+      <rect x="-200" y="-230" width="380" height="460" rx="14" ${ink(4)}/>
+      <rect x="-200" y="-230" width="380" height="70" rx="14" fill="${C.peach}" fill-opacity=".7"/>
+      ${lbl(-10, -184, "EXAM", 30, 800, C.ink)}${rows}
+      <path d="M -150 190 L 60 190" ${ink(3, "#8a96a8")}/>
+      <g transform="translate(150 160) rotate(-40)"><rect x="0" y="-12" width="200" height="24" rx="4" fill="${C.gold}"/><path d="M 0 -12 L -30 0 L 0 12 Z" fill="#f1d9b8"/><path d="M -20 -4 L -30 0 L -20 4 Z" fill="${C.ink}"/></g>`);
+  }
+  if (kind === "steps") {
+    const st = [0, 1, 2, 3].map(i => `<rect x="${-220 + i * 110}" y="${110 - i * 80}" width="110" height="${80 + i * 80}" fill="${[C.mint, C.butter, C.peach, C.lilac][i]}" fill-opacity=".7"/>`).join("");
+    return g(`${st}<path d="M -220 190 L -220 110 L -110 110 L -110 30 L 0 30 L 0 -50 L 110 -50 L 110 -130 L 220 -130 L 220 190 Z" ${ink(4.5)}/>
+      <path d="M 165 -130 L 165 -240" ${ink(4)}/><path d="M 165 -240 L 225 -220 L 165 -200" fill="${C.gold}"/><path d="M 165 -240 L 225 -220 L 165 -200 Z" ${ink(3, C.gold)}/>
+      <path d="M -200 70 Q -60 -40 120 -170" ${ink(4, C.gold)} stroke-dasharray="${DRAW_U < 1 ? "" : "4 14"}"/>
+      ${lbl(-165, 232, "yesterday", 26, 800, C.body)}${lbl(165, 232, "today", 26, 800, C.body)}`);
   }
   if (kind === "sprout") {
-    return g(`<circle cx="0" cy="-20" r="190" fill="${C.mint}" opacity=".45"/>
+    const g2 = page_calm_grow;   // extra leaf grows in
+    return g(`<circle cx="0" cy="-20" r="190" fill="${C.mint}" fill-opacity=".45"/>
       <path d="M -170 150 Q 0 120 170 150" ${ink(5)}/>
-      <path d="M -120 150 L -95 230 L 95 230 L 120 150 Z" fill="${C.peach}" opacity=".8"/><path d="M -120 150 L -95 230 L 95 230 L 120 150 Z" ${ink(4)}/>
-      <path d="M 0 150 C 0 60 -10 0 0 -110" ${ink(5, "#5f8a6c")}/>
-      <path d="M 0 30 C -70 20 -110 -40 -90 -80 C -40 -70 -10 -20 0 30 Z" fill="#a9cba6"/><path d="M 0 30 C -70 20 -110 -40 -90 -80 C -40 -70 -10 -20 0 30 Z" ${ink(4, "#5f8a6c")}/>
-      <path d="M 0 -40 C 70 -50 110 -110 90 -150 C 40 -140 10 -90 0 -40 Z" fill="#a9cba6"/><path d="M 0 -40 C 70 -50 110 -110 90 -150 C 40 -140 10 -90 0 -40 Z" ${ink(4, "#5f8a6c")}/>
-      <path d="M 0 -110 l 0 0" ${ink(8, "#5f8a6c")}/>
-      <circle cx="130" cy="-170" r="30" fill="${C.goldL}"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i / 8 * Math.PI * 2; return `<path d="M ${130 + Math.cos(a) * 42} ${-170 + Math.sin(a) * 42} L ${130 + Math.cos(a) * 56} ${-170 + Math.sin(a) * 56}" ${ink(4, C.gold)}/>`; }).join("")}`);
+      <path d="M -120 150 L -95 230 L 95 230 L 120 150 Z" fill="${C.peach}" fill-opacity=".8"/><path d="M -120 150 L -95 230 L 95 230 L 120 150 Z" ${ink(4)}/>
+      <path d="M 0 150 C 0 60 -10 0 0 -110" ${ink(5, C.green)}/>
+      <path d="M 0 30 C -70 20 -110 -40 -90 -80 C -40 -70 -10 -20 0 30 Z" fill="#a9cba6"/><path d="M 0 30 C -70 20 -110 -40 -90 -80 C -40 -70 -10 -20 0 30 Z" ${ink(4, C.green)}/>
+      <path d="M 0 -40 C 70 -50 110 -110 90 -150 C 40 -140 10 -90 0 -40 Z" fill="#a9cba6"/><path d="M 0 -40 C 70 -50 110 -110 90 -150 C 40 -140 10 -90 0 -40 Z" ${ink(4, C.green)}/>
+      <g transform="translate(0 -110) scale(${g2})"><path d="M 0 0 C -40 -20 -50 -60 -30 -80 C -5 -60 5 -30 0 0 Z" fill="#b9d8b4" stroke="${C.green}" stroke-width="4"/></g>
+      <circle cx="130" cy="-170" r="${30 + 4 * g2}" fill="${C.goldL}"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i / 8 * Math.PI * 2 + t * .2; return `<path d="M ${130 + Math.cos(a) * 42} ${-170 + Math.sin(a) * 42} L ${130 + Math.cos(a) * (56 + 8 * g2)} ${-170 + Math.sin(a) * (56 + 8 * g2)}" ${ink(4, C.gold)}/>`; }).join("")}`);
   }
   return "";
 }
+let page_calm_grow = 0;
 
-// ---------------- frames ----------------
-function propsLayout() {
-  if (AR === "16x9") return `${plant(150, 150, 1.05)}${glass(1790, 170, 78)}${pencil(1700, 760, 105, 300)}${highlighter(90, 860, -20, C.mint)}${highlighter(170, 960, -8, C.peach)}`;
-  return `${plant(140, 150, .95)}${glass(950, 160, 72)}${pencil(640, 1790, 172, 330)}${highlighter(90, 1760, -12, C.mint)}`;
-}
-function frame(name) {
-  let body = "";
-  if (name === "cover") {
-    body = AR === "16x9" ? coverClosed(700, 170, 560, 740) + fountainPen(1340, 820, -32) + sticky(420, 760, -6, C.butter, "I've got this!")
-                         : coverClosed(170, 430, 740, 980) + fountainPen(700, 1560, -28) + sticky(220, 1480, -8, C.butter, "I've got this!");
-  } else if (name === "end") {
-    const t = `<text x="${W / 2}" y="${AR === "16x9" ? 470 : 820}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 130 : 130}" fill="${C.ink}">I've got this</text>
-      <path d="M ${W / 2 - 220} ${AR === "16x9" ? 520 : 875} Q ${W / 2} ${AR === "16x9" ? 545 : 900} ${W / 2 + 220} ${AR === "16x9" ? 515 : 870}" ${ink(6, C.gold)}/>
-      <text x="${W / 2}" y="${AR === "16x9" ? 640 : 1010}" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="${AR === "16x9" ? 52 : 56}" fill="${C.body}">Good luck to all our students</text>
-      <text x="${W / 2}" y="${AR === "16x9" ? 760 : 1160}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 48 : 54}" fill="${C.gold}" letter-spacing="1">Ellesmere College Riyadh</text>`;
-    body = (AR === "16x9" ? `<rect x="560" y="200" width="800" height="680" fill="${C.paper}" filter="url(#soft)"/>${ruled(560, 200, 800, 680)}`
-                          : `<rect x="110" y="520" width="860" height="860" fill="${C.paper}" filter="url(#soft)"/>${ruled(110, 520, 860, 860)}`) + t;
-  } else {
-    const p = PAGES[name];
-    if (AR === "16x9") {
-      const cx = 960, cy = 545, pw = 610, ph = 790;
-      body = spread(cx, cy, pw, ph) + textBlock(p, cx - pw + 80, 300, pw - 140) + doodle(p.doodle, cx + pw / 2, cy + 20, 1.0)
-           + fountainPen(cx - 330, cy + 300, -24);
-    } else {
-      const x = 120, y = 330, w = 840, h = 1300;
-      body = singlePage(x, y, w, h) + textBlock(p, x + 90, y + 190, w - 140, 1.08) + doodle(p.doodle, x + w / 2, y + 870, 1.15);
-    }
+// ---------------- the notebook over time ----------------
+function pageAt(t) { let p = T.pages[0]; for (const q of T.pages) if (t >= q.t0) p = q; return p; }
+function shade(u) { return `opacity="${(0.32 * u).toFixed(3)}"`; }
+
+function notebook16(t) {
+  const { cx, cy, pw, ph } = L, x0 = cx - pw, y0 = cy - ph / 2;
+  const border = (left = true, right = true) => `<g filter="url(#soft)">${left ? `<rect x="${x0 - 14}" y="${y0 - 14}" width="${pw + 28}" height="${ph + 28}" rx="20" fill="${C.coverD}"/>` : ""}${right ? `<rect x="${cx - 14}" y="${y0 - 14}" width="${pw + 28}" height="${ph + 28}" rx="20" fill="${C.coverD}"/>` : ""}</g>
+    ${left ? `<rect x="${x0 - 14}" y="${y0 - 14}" width="${pw + 28}" height="${ph + 28}" rx="20" fill="${C.cover}"/>` : ""}${right ? `<rect x="${cx - 14}" y="${y0 - 14}" width="${pw + 28}" height="${ph + 28}" rx="20" fill="${C.cover}"/>` : ""}`;
+  const leftPage = () => paperPage(x0, y0, pw, ph, true), rightPage = () => paperPage(cx, y0, pw, ph, false);
+  const spine = `<rect x="${cx - 40}" y="${y0}" width="80" height="${ph}" fill="url(#spine)"/>`;
+  const ribbon = `<path d="M ${cx + pw * .22} ${y0 + ph} l 0 70 l 16 -18 l 16 18 l 0 -70 Z" fill="${C.gold}"/>`;
+  const p = pageAt(t);
+  const scaleAbout = (sx) => `transform="translate(${cx} 0) scale(${Math.max(0.002, sx)} 1) translate(${-cx} 0)"`;
+
+  // closed: cover over the right half
+  if (t < T.COVER_HOLD) return border(false, true) + `<g filter="url(#soft)">${coverFace(cx - 14, y0 - 14, pw + 28, ph + 28)}</g>`;
+  const first = T.pages[0];
+  if (t < first.land) {   // cover opens: right half pivots on the spine to the left
+    const u = ease.inOutSine(progress(t, first.t0, first.turnDur)), sx = Math.cos(Math.PI * u);
+    const leftShown = u > 0.5;
+    let s = border(leftShown, true) + rightPage() + ribbon;
+    if (!leftShown) s += `<g ${scaleAbout(sx)}>${coverFace(cx - 14, y0 - 14, pw + 28, ph + 28)}<rect x="${cx - 14}" y="${y0 - 14}" width="${pw + 28}" height="${ph + 28}" rx="20" fill="#000" ${shade(1 - sx)}/></g>`;
+    else s += `<g ${scaleAbout(-sx)}>${leftPage()}<rect x="${x0}" y="${y0}" width="${pw}" height="${ph}" fill="#000" ${shade(1 + sx)}/></g>` + spine;
+    return s;
   }
+  let s = border() + leftPage() + rightPage();
+  if (t < p.land && p.i > 0) {   // page turn: the right leaf lifts, crosses the spine, lands on the left
+    const prev = T.pages[p.i - 1];
+    const u = ease.inOutSine(progress(t, p.t0, p.turnDur)), sx = Math.cos(Math.PI * u);
+    s += textPart(prev, t, false);                                   // old left page stays until covered
+    s += spine + ribbon;
+    // soft shadow the moving leaf casts on the pages
+    s += `<rect x="${u < .5 ? cx : x0}" y="${y0}" width="${pw}" height="${ph}" fill="url(${u < .5 ? "#leafShadowR" : "#leafShadowL"})" opacity="${Math.sin(Math.PI * u) * .9}"/>`;
+    if (u < 0.5) s += `<g ${scaleAbout(sx)}>${rightPage()}${doodlePart(prev, t, false)}<rect x="${cx}" y="${y0}" width="${pw}" height="${ph}" fill="#000" ${shade(1 - sx)}/></g>`;
+    else s += `<g ${scaleAbout(-sx)}>${leftPage()}<rect x="${x0}" y="${y0}" width="${pw}" height="${ph}" fill="#000" ${shade(1 + sx)}/></g>`;
+    return s;
+  }
+  // settled: tiny follow-through bounce of the landed leaf
+  const settle = p.i > 0 ? followThrough(t, p.land, 0.012, 2.5, 7) : 0;
+  return s + `<g transform="translate(${cx} 0) scale(${1 + settle} 1) translate(${-cx} 0)">${textPart(p, t, true)}</g>` + doodlePart(p, t, true) + spine + ribbon;
+}
+
+function notebook9(t) {
+  const { x, y, w, h } = L;
+  const frameEl = `<g filter="url(#soft)"><rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" rx="22" fill="${C.coverD}"/></g>
+    <rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" rx="22" fill="${C.cover}"/><rect x="${x + 6}" y="${y + 6}" width="${w}" height="${h}" fill="#efe9dc"/>`;
+  const page = () => paperPage(x, y, w, h, true) + `<rect x="${x}" y="${y}" width="40" height="${h}" fill="url(#spineL)"/>`;
+  const ribbon = `<path d="M ${x + w * .78} ${y + h} l 0 70 l 16 -18 l 16 18 l 0 -70 Z" fill="${C.gold}"/>`;
+  const leaf = (inner, sx) => `<g transform="translate(${x - 16} 0) scale(${Math.max(0.002, sx)} 1) translate(${-(x - 16)} 0)">${inner}<rect x="${x - 16}" y="${y - 16}" width="${w + 32}" height="${h + 32}" fill="#000" ${shade(1 - sx)}/></g>`;
+  const p = pageAt(t);
+  if (t < T.COVER_HOLD) return `<g filter="url(#soft)">${coverFace(x - 16, y - 16, w + 32, h + 32)}</g>`;
+  const first = T.pages[0];
+  if (t < first.land) {
+    const u = ease.inOutSine(progress(t, first.t0, first.turnDur)), sx = Math.cos(Math.PI * u * 0.5);
+    return frameEl + page() + ribbon + (sx > 0.01 ? leaf(coverFace(x - 16, y - 16, w + 32, h + 32), sx) : "");
+  }
+  let s = frameEl + page() + ribbon;
+  if (t < p.land && p.i > 0) {
+    const prev = T.pages[p.i - 1];
+    const u = ease.inOutSine(progress(t, p.t0, p.turnDur)), sx = Math.cos(Math.PI * u * 0.5);
+    s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#leafShadowR)" opacity="${Math.sin(Math.PI * u) * .8}"/>`;
+    if (sx > 0.01) s += leaf(page() + textPart(prev, t, false) + doodlePart(prev, t, false), sx);
+    return s;
+  }
+  return s + textPart(p, t, true) + doodlePart(p, t, true);
+}
+
+// ---------------- the fountain pen ----------------
+let TASKS = null;
+function buildTasks() {   // every moment the nib touches paper, in screen space
+  TASKS = [];
+  for (const p of T.pages) {
+    const c = T.CONTENT[p.key], s = L.ts;
+    if (p.key === "end") {
+      const parts = AR === "16x9"
+        ? [[STYLE.endTitle(), c.title[0], L.cx - L.pw / 2, L.cy + 10, p.title[0]], [STYLE.endBody(), c.body[0], L.cx + L.pw / 2, L.cy - 30, p.body[0]], [STYLE.school(), c.school, L.cx + L.pw / 2, L.cy + 90, p.school]]
+        : [[STYLE.endTitle(), c.title[0], 540, 760, p.title[0]], [STYLE.endBody(), c.body[0], 540, 940, p.body[0]], [STYLE.school(), c.school, 540, 1060, p.school]];
+      for (const [st, str, mx, by, win] of parts) {
+        const maxW = AR === "16x9" ? 520 : 760, k = Math.min(1, maxW / widthOf(st, str)), w = widthOf(st, str) * k;
+        TASKS.push({ ...win, pos: u => [mx - w / 2 + w * u, by - 6] });
+      }
+      continue;
+    }
+    let x = L.textX + (c.num ? 90 * s : 0);
+    c.title.forEach((line, i) => { const st = STYLE.title(s), maxW = L.textW - (x - L.textX), w = widthOf(st, line) * Math.min(1, maxW / widthOf(st, line)), by = L.textY + i * 72 * s;
+      TASKS.push({ ...p.title[i], pos: u => [x + w * u, by - 6] }); });
+    const ty = L.textY + (c.title.length - 1) * 72 * s;
+    c.body.forEach((line, i) => { const st = STYLE.body(s), w = widthOf(st, line) * Math.min(1, L.textW / widthOf(st, line)), by = ty + (106 + i * 60) * s;
+      TASKS.push({ ...p.body[i], pos: u => [L.textX + w * u, by - 4] }); });
+    if (p.draw) TASKS.push({ ...p.draw, pos: u => { const a = u * Math.PI * 4; return [L.dx + Math.cos(a) * 150 * L.ds * (0.5 + 0.5 * Math.sin(u * 7)), L.dy + Math.sin(a) * 130 * L.ds]; } });
+  }
+  TASKS.sort((a, b) => a.t0 - b.t0);
+}
+function penState(t) {
+  const rest = t < T.pages[0].land ? L.penCover : L.penRest;
+  let prev = null, next = null;
+  for (const k of TASKS) { if (t >= k.t0 && t <= k.t1) return { p: k.pos((t - k.t0) / (k.t1 - k.t0)), lift: 0 }; if (k.t1 < t) prev = k; else if (!next) next = k; }
+  const from = prev ? prev.pos(1) : rest, to = next ? next.pos(0) : rest;
+  const gap = next ? next.t0 - (prev ? prev.t1 : 0) : 1e9;
+  const sinceEnd = prev ? t - prev.t1 : 1e9, untilNext = next ? next.t0 - t : 1e9;
+  const travel = (a, b, u) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); return { p: arc(a, b, -Math.min(80, 10 + d * .2), ease.inOutCubic(u)), lift: Math.sin(Math.PI * u) * Math.min(1, .25 + d / 400) }; };
+  if (gap < 1.4) {   // short gap: glide straight to the next line
+    const u = clamp(1 - untilNext / Math.min(gap, 0.45));
+    return u > 0 ? travel(from, to, u) : { p: from, lift: 0 };
+  }
+  if (sinceEnd < 0.6) return travel(from, rest, sinceEnd / 0.6);                 // put the pen down
+  if (untilNext < 0.6) return travel(rest, to, 1 - untilNext / 0.6);           // pick it up again
+  return { p: rest, lift: 0 };
+}
+
+// ---------------- frame ----------------
+function props(t) {
+  const p4 = T.pages.find(p => p.key === "tip4"), p5 = T.pages.find(p => p.key === "tip5");
+  const level = 0.3 + 0.6 * ease.inOutSine(progress(t, p4.glass.t0, p4.glass.t1 - p4.glass.t0));
+  const ripple = t > p4.glass.t0 && t < p4.glass.t1 + 1.5 ? (t - p4.glass.t0) / 4 : 0;
+  const flip = ease.inOutCubic(progress(t, p5.phone.t0, p5.phone.t1 - p5.phone.t0));
+  if (AR === "16x9") return `${plant(150, 150, 1.05)}${glass(1790, 170, 78, level, ripple)}${phone(1765, 560, 8, flip)}${pencil(1700, 860, 105, 280)}${highlighter(90, 860, -20, C.mint)}${highlighter(170, 960, -8, C.peach)}${sticky(170, 560, -6, C.butter, "I've got this!")}`;
+  return `${plant(140, 150, .95)}${glass(950, 160, 72, level, ripple)}${phone(905, 1765, -10, flip)}${pencil(560, 1800, 172, 300)}${highlighter(90, 1760, -12, C.mint)}${sticky(540, 175, -4, C.butter, "I've got this!")}`;
+}
+function camera(t) {
+  // opening: from the closed book to the open spread (16:9 pans from the right half); then a very slow breath
+  const u = ease.inOutCubic(progress(t, T.COVER_HOLD - 0.4, T.OPEN_DUR + 0.8));
+  const zoomIn = 1.06 - 0.06 * ease.inOutSine(progress(t, 0, T.COVER_HOLD + T.OPEN_DUR));
+  const breathe = 1 + 0.012 * Math.sin(t * 2 * Math.PI / 38);
+  const z = zoomIn * breathe;
+  const fx = AR === "16x9" ? (L.cx + L.pw / 2) * (1 - u) + L.cx * u : W / 2, fy = H / 2 + (AR === "16x9" ? 0 : 0);
+  return `translate(${W / 2 - fx * z} ${H / 2 - fy * z}) scale(${z})`;
+}
+function scene(t) {
+  CLIP = 0;
+  const calm = T.pages.find(p => p.key === "calm");
+  page_calm_grow = calm.draw ? ease.outBack(progress(t, calm.draw.t1 + 0.6, 0.9), 2) : 0;
+  const pen = penState(t);
+  const book = AR === "16x9" ? notebook16(t) : notebook9(t);
+  const warm = T.pages.find(p => p.key === "calm");
+  const glow = clamp(progress(t, warm.land, 3)) * (1 - clamp(progress(t, warm.t1 + 2, 4)));   // reassurance: light warms
   return `<defs>
     <radialGradient id="light" cx=".3" cy=".2" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#5a3b1c" stop-opacity=".22"/></radialGradient>
+    <radialGradient id="warm" cx=".5" cy=".45" r=".8"><stop offset="0" stop-color="#ffd990" stop-opacity=".22"/><stop offset="1" stop-color="#ffd990" stop-opacity="0"/></radialGradient>
     <linearGradient id="spine" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
     <linearGradient id="spineL" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".14"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+    <linearGradient id="leafShadowR" x1="0" x2="1"><stop offset="0" stop-color="#3b2a14" stop-opacity=".22"/><stop offset=".5" stop-color="#3b2a14" stop-opacity="0"/></linearGradient>
+    <linearGradient id="leafShadowL" x1="1" x2="0"><stop offset="0" stop-color="#3b2a14" stop-opacity=".22"/><stop offset=".5" stop-color="#3b2a14" stop-opacity="0"/></linearGradient>
     <filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#4a3216" flood-opacity=".22"/></filter>
-  </defs>${desk()}${propsLayout()}${body}`;
+    <filter id="blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+  </defs>
+  <g transform="${camera(t)}">${desk()}${props(t)}${book}${fountainPen(pen.p[0], pen.p[1], -30, pen.lift)}</g>
+  <rect width="${W}" height="${H}" fill="url(#light)"/>
+  <rect width="${W}" height="${H}" fill="url(#warm)" opacity="${glow}"/>`;
 }
-svg.innerHTML = frame(Q.get("frame") || "tip1");
+
+window.READY = document.fonts.load('700 62px "El Messiri"', "Abc").then(() => Promise.all([
+  document.fonts.load('700 38px Almarai', "Abc"), document.fonts.load('800 44px Almarai', "Abc"), document.fonts.ready,
+])).then(() => {
+  measureAll(); buildTasks();
+  window.setTime = (t) => { svg.innerHTML = scene(t); };
+  const f = Q.get("frame");
+  const t0 = Q.get("t") ? Number(Q.get("t")) : f ? (T.pages.find(p => p.key === f) || T.pages[0]).t1 - 0.2 : 7;
+  setTime(t0);
+});
 </script>
 </body>
 </html>
