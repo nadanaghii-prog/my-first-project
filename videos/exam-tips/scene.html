@@ -51,7 +51,7 @@ const drawn = (u) => u < 1 ? ` pathLength="1" stroke-dasharray="1 1" stroke-dash
 const L = AR === "16x9"
   ? { cx: 960, cy: 545, pw: 610, ph: 790, textX: 960 - 610 + 75, textY: 300, textW: 500, ts: 1, dx: 960 + 305, dy: 565, ds: 1.0,
       penRest: [960 - 330, 545 + 300], penCover: [1400, 840] }
-  : { x: 120, y: 330, w: 840, h: 1300, textX: 210, textY: 520, textW: 660, ts: 1.08, dx: 540, dy: 1200, ds: 1.15,
+  : { x: 120, y: 330, w: 840, h: 1300, textX: 210, textY: 520, textW: 660, ts: 1.08, dx: 540, dy: 1085, ds: 1.15,
       penRest: [780, 1540], penCover: [700, 1560] };
 
 // ---------------- text measuring (so the pen follows the real line ends) ----------------
@@ -201,11 +201,13 @@ function endText(page, t, live, part) {
   const tU = prog(t, page.title[0], live), uU = prog(t, page.underline, live), bU = prog(t, page.body[0], live), sU = prog(t, page.school, live);
   const title = (x, y) => writtenText(c.title[0], STYLE.endTitle(), x, y, tU, C.ink, true, AR === "16x9" ? 520 : 760)
     + (uU > 0 ? `<path d="M ${x - 190} ${y + 40} Q ${x} ${y + 64} ${x + 190} ${y + 36}" stroke="${C.gold}" stroke-width="6" fill="none" stroke-linecap="round"${drawn(uU)}/>` : "");
-  const rest = (x, y) => writtenText(c.body[0], STYLE.endBody(), x, y, bU, C.body, true, AR === "16x9" ? 520 : 760)
-    + (sU > 0 ? `<path d="M ${x - 70} ${y + 50} L ${x + 70} ${y + 50}" stroke="${C.gold}" stroke-width="2" opacity="${sU}"/>` : "")
-    + writtenText(c.school, STYLE.school(), x, y + 120, sU, C.gold, true, AR === "16x9" ? 520 : 760);
-  if (AR === "16x9") return part === "text" ? title(L.cx - L.pw / 2, L.cy + 10) : rest(L.cx + L.pw / 2, L.cy + 90);
-  return part === "text" ? title(540, 900) + rest(540, 1080) : "";
+  const maxW = AR === "16x9" ? 520 : 760;
+  const school = (x, y) => writtenText(c.school, STYLE.school(), x, y, sU, C.gold, true, maxW)
+    + (sU > 0 ? `<path d="M ${x - 70} ${y + 42} L ${x + 70} ${y + 42}" stroke="${C.gold}" stroke-width="2" opacity="${sU}"/>` : "");
+  const body = (x, y) => writtenText(c.body[0], STYLE.endBody(), x, y, bU, C.body, true, maxW);
+  // the school name always sits directly under the crest (endCrest)
+  if (AR === "16x9") return part === "text" ? title(L.cx - L.pw / 2, L.cy + 10) : school(L.cx + L.pw / 2, L.cy - 30) + body(L.cx + L.pw / 2, L.cy + 110);
+  return part === "text" ? school(540, 760) + title(540, 935) + body(540, 1095) : "";
 }
 
 function doodlePart(page, t, live) {
@@ -427,8 +429,8 @@ function buildTasks() {   // every moment the nib touches paper, in screen space
     const c = T.CONTENT[p.key], s = L.ts;
     if (p.key === "end") {
       const parts = AR === "16x9"
-        ? [[STYLE.endTitle(), c.title[0], L.cx - L.pw / 2, L.cy + 10, p.title[0]], [STYLE.endBody(), c.body[0], L.cx + L.pw / 2, L.cy + 90, p.body[0]], [STYLE.school(), c.school, L.cx + L.pw / 2, L.cy + 210, p.school]]
-        : [[STYLE.endTitle(), c.title[0], 540, 900, p.title[0]], [STYLE.endBody(), c.body[0], 540, 1080, p.body[0]], [STYLE.school(), c.school, 540, 1200, p.school]];
+        ? [[STYLE.endTitle(), c.title[0], L.cx - L.pw / 2, L.cy + 10, p.title[0]], [STYLE.endBody(), c.body[0], L.cx + L.pw / 2, L.cy + 110, p.body[0]], [STYLE.school(), c.school, L.cx + L.pw / 2, L.cy - 30, p.school]]
+        : [[STYLE.endTitle(), c.title[0], 540, 935, p.title[0]], [STYLE.endBody(), c.body[0], 540, 1095, p.body[0]], [STYLE.school(), c.school, 540, 760, p.school]];
       for (const [st, str, mx, by, win] of parts) {
         const maxW = AR === "16x9" ? 520 : 760, k = Math.min(1, maxW / widthOf(st, str)), w = widthOf(st, str) * k;
         TASKS.push({ ...win, pos: u => [mx - w / 2 + w * u, by - 6] });
@@ -468,14 +470,18 @@ function cornerLogo(t) {
   const end = T.pages[T.pages.length - 1];
   const o = 1 - ease.inOutSine(progress(t, end.land, 1.2));          // gives way to the big crest at the end
   if (o <= 0) return "";
-  const w = AR === "16x9" ? 96 : 104, x = W - w - (AR === "16x9" ? 48 : 44), y = AR === "16x9" ? 36 : 48;
-  return `<g opacity="${(0.95 * o).toFixed(3)}" filter="url(#logoShadow)"><image href="logo.png" x="${x}" y="${y}" width="${w}" height="${w * LOGO_R}"/></g>`;
+  const w = AR === "16x9" ? 78 : 84, x = AR === "16x9" ? 44 : 40, y = AR === "16x9" ? 32 : 44, h = w * LOGO_R, tx = x + w + 18;
+  const name = AR === "16x9"
+    ? `<text x="${tx}" y="${y + h / 2 + 11}" font-family="El Messiri" font-weight="700" font-size="32" fill="${C.ink}">Ellesmere College Riyadh</text>`
+    : `<text x="${tx}" y="${y + h / 2 - 6}" font-family="El Messiri" font-weight="700" font-size="32" fill="${C.ink}">Ellesmere College</text>
+       <text x="${tx}" y="${y + h / 2 + 32}" font-family="El Messiri" font-weight="700" font-size="32" fill="${C.gold}">Riyadh</text>`;
+  return `<g opacity="${(0.97 * o).toFixed(3)}"><g filter="url(#logoShadow)"><image href="logo.png" x="${x}" y="${y}" width="${w}" height="${h}"/></g>${name}</g>`;
 }
 function endCrest(t) {
   const end = T.pages[T.pages.length - 1];
   const u = ease.inOutSine(progress(t, end.land + 0.2, 1.4));
   if (u <= 0) return "";
-  const w = AR === "16x9" ? 150 : 190, cx = AR === "16x9" ? L.cx + L.pw / 2 : 540, top = AR === "16x9" ? L.cy - 290 : 470;
+  const w = AR === "16x9" ? 150 : 190, cx = AR === "16x9" ? L.cx + L.pw / 2 : 540, top = AR === "16x9" ? L.cy - 305 : 440;
   const sc = 0.92 + 0.08 * u;
   return `<g opacity="${u.toFixed(3)}" transform="translate(${cx} ${top + w * LOGO_R / 2}) scale(${sc}) translate(${-cx} ${-(top + w * LOGO_R / 2)})">
     <image href="logo.png" x="${cx - w / 2}" y="${top}" width="${w}" height="${w * LOGO_R}"/></g>`;
@@ -487,8 +493,8 @@ function props(t) {
   const level = 0.3 + 0.6 * ease.inOutSine(progress(t, p4.glass.t0, p4.glass.t1 - p4.glass.t0));
   const ripple = t > p4.glass.t0 && t < p4.glass.t1 + 1.5 ? (t - p4.glass.t0) / 4 : 0;
   const flip = ease.inOutCubic(progress(t, p5.phone.t0, p5.phone.t1 - p5.phone.t0));
-  if (AR === "16x9") return `${plant(150, 150, 1.05)}${glass(1790, 340, 78, level, ripple)}${phone(1765, 590, 8, flip)}${pencil(1700, 860, 105, 280)}${highlighter(90, 860, -20, C.mint)}${highlighter(170, 960, -8, C.peach)}${sticky(170, 560, -6, C.butter, "I've got this!")}`;
-  return `${plant(140, 150, .95)}${glass(140, 1715, 70, level, ripple)}${phone(905, 1765, -10, flip)}${pencil(730, 1830, 172, 290)}${highlighter(250, 1860, -6, C.mint)}${sticky(540, 175, -4, C.butter, "I've got this!")}`;
+  if (AR === "16x9") return `${plant(1800, 150, .95)}${glass(1790, 340, 78, level, ripple)}${phone(1765, 590, 8, flip)}${pencil(1700, 860, 105, 280)}${highlighter(90, 860, -20, C.mint)}${highlighter(170, 960, -8, C.peach)}${sticky(170, 560, -6, C.butter, "I've got this!")}`;
+  return `${plant(965, 150, .88)}${glass(140, 1715, 70, level, ripple)}${phone(905, 1765, -10, flip)}${pencil(730, 1830, 172, 290)}${highlighter(250, 1860, -6, C.mint)}${sticky(735, 170, -4, C.butter, "I've got this!")}`;
 }
 function camera(t) {
   // opening: from the closed book to the open spread (16:9 pans from the right half); then a very slow breath
