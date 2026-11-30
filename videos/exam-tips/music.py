@@ -1,4 +1,7 @@
-"""My Exam Plan — warm piano + paper/pen sounds, synthesized with numpy (no samples).
+"""My Exam Plan — soft piano, synthesized with numpy (no samples).
+
+Sound effects are OFF by default (SFX = 0.0): the owner found synthesized paper/pen/water sounds
+too harsh even when quiet. Set SFX > 0 (e.g. 0.3) to bring them back faintly.
 
 Reads timeline.json (run `node export-timeline.js` first) so page turns, writing, the water pour,
 the phone flip and the breathing land on the picture. Usage: python3 music.py music.wav
@@ -17,6 +20,7 @@ DUR = float(TL["duration"])
 N = int(SR * DUR)
 t = np.arange(N) / SR
 rng = np.random.default_rng(21)
+SFX = 0.0   # 0 = music only (owner's choice); 0..1 scales the effects
 
 
 def bandnoise(lo, hi, n):
@@ -35,10 +39,11 @@ def add(buf, sig, start, amp=1.0):
 
 
 def piano(freq, dur, amp=1.0, decay=1.6):
+    """Soft felt piano: slow, rounded attack and few upper harmonics, so nothing sounds sharp."""
     tt = np.arange(int(SR * dur)) / SR
-    env = np.minimum(1, tt / 0.008) * np.exp(-tt * decay)
-    tone = (np.sin(2 * np.pi * freq * tt) + 0.35 * np.sin(4 * np.pi * freq * tt) * np.exp(-tt * 2.5)
-            + 0.12 * np.sin(6 * np.pi * freq * tt) * np.exp(-tt * 4) + 0.05 * np.sin(8 * np.pi * freq * tt) * np.exp(-tt * 6))
+    env = (1 - np.exp(-tt / 0.035)) * np.exp(-tt * decay)
+    tone = (np.sin(2 * np.pi * freq * tt) + 0.18 * np.sin(4 * np.pi * freq * tt) * np.exp(-tt * 3.5)
+            + 0.04 * np.sin(6 * np.pi * freq * tt) * np.exp(-tt * 6))
     return amp * env * tone
 
 
@@ -136,7 +141,7 @@ L = 1 << int(np.ceil(np.log2(N + ir_n)))
 wet = np.fft.irfft(np.fft.rfft(fx, L) * np.fft.rfft(ir, L), L)[:N]
 fx = 0.75 * fx + 0.35 * wet
 
-mix = music + fx
+mix = music + SFX * fx
 mix /= np.max(np.abs(mix)) / 0.89
 st = np.stack([mix, mix], axis=1)
 with wave.open(sys.argv[1], "wb") as w:
