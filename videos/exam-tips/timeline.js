@@ -17,8 +17,8 @@
     end: { num: "", title: ["I've got this"], body: ["Good luck to all our students"], school: "Ellesmere College Riyadh", doodle: "" },
   };
   const ORDER = ["serious", "tip1", "tip2", "tip3", "tip4", "tip5", "tip6", "tip7", "tip8", "tip9", "calm", "end"];
-  const PAGE_DUR = { serious: 7.4, tip6: 6.6, tip7: 6.6, tip8: 15.4, calm: 9.5, end: 10.5 };   // tips default 6.0s
-  const COVER_HOLD = 4.0, OPEN_DUR = 1.6, TURN_DUR = 0.95;
+  const PAGE_DUR = { serious: 8.0, tip6: 7.0, tip7: 7.0, tip8: 15.8, calm: 10.0, end: 11.5 };   // tips default 6.4s
+  const COVER_HOLD = 4.0, OPEN_DUR = 2.2, TURN_DUR = 1.4;
   const BREATH = { inhale: 2.6, exhale: 2.6, cycles: 2 };
 
   function build() {
@@ -27,7 +27,7 @@
     ORDER.forEach((key, i) => {
       const c = CONTENT[key];
       const turnDur = i === 0 ? OPEN_DUR : TURN_DUR;
-      const p = { key, i, t0: t, turnDur, land: t + turnDur, dur: PAGE_DUR[key] || 6.0, title: [], body: [] };
+      const p = { key, i, t0: t, turnDur, land: t + turnDur, dur: PAGE_DUR[key] || 6.4, title: [], body: [] };
       if (i > 0) turns.push({ t0: t, t1: t + turnDur }); else events.push({ type: "open", t0: t, t1: t + turnDur });
       let w = p.land + 0.15;
       const lineDur = key === "end" ? 1.3 : 0.7;

@@ -83,49 +83,58 @@ music *= np.minimum(1, t / 2.5) * np.minimum(1, (DUR - t) / 3.5)
 fx = np.zeros(N)
 
 
-def page_turn(start, dur, amp=0.32):
-    n = int(SR * (dur + 0.25))
+def page_turn(start, dur, amp=0.12):
+    """A soft paper sweep: low-passed, no crackle, smooth bell-shaped envelope."""
+    n = int(SR * (dur + 0.4))
     tt = np.arange(n) / SR
-    swoosh = bandnoise(500, 5000, n) * np.sin(np.pi * np.clip(tt / dur, 0, 1)) ** 1.5
-    crackle = (rng.uniform(0, 1, n) > 0.996) * rng.uniform(-1, 1, n) * np.exp(-((tt - dur * 0.15) ** 2) / 0.01)
-    land = bandnoise(150, 900, n) * np.exp(-np.maximum(0, tt - dur) * 30) * (tt > dur)
-    add(fx, swoosh * 0.7 + crackle * 0.6 + land * 0.5, start, amp)
+    env = np.sin(np.pi * np.clip(tt / (dur + 0.2), 0, 1)) ** 2
+    swoosh = bandnoise(220, 1900, n) * env
+    land = bandnoise(80, 400, n) * np.exp(-np.maximum(0, tt - dur) * 14) * (tt > dur) * 0.35
+    add(fx, swoosh + land, start, amp)
 
 
-page_turn(TL["open"], 1.6, 0.42)                              # the cover
-tt = np.arange(int(SR * 0.3)) / SR
-add(fx, bandnoise(60, 400, len(tt)) * np.exp(-tt * 25), TL["open"] + 1.55, 0.35)   # cover lands
+page_turn(TL["open"], 2.2, 0.15)                              # the cover
+tt = np.arange(int(SR * 0.5)) / SR
+add(fx, bandnoise(50, 260, len(tt)) * np.exp(-tt * 12), TL["open"] + 2.15, 0.12)   # cover settles
 for a, z in TL["turns"]:
     page_turn(a, z - a)
 
-pen = bandnoise(2500, 7000, N)                                  # nib on paper
+pen = bandnoise(1200, 3600, N)                                  # nib on paper, soft
 env = np.zeros(N)
 for a, z in TL["writes"] + TL["draws"]:
     i0, i1 = int(a * SR), int(z * SR)
     seg = np.arange(i1 - i0) / SR
-    flutter = 0.55 + 0.45 * np.abs(np.sin(2 * np.pi * 5.5 * seg + rng.uniform(0, 6)))   # letter strokes
-    fade = np.minimum(1, np.minimum(seg / 0.04, (seg[-1] - seg) / 0.06 + 1e-9))
+    flutter = 0.75 + 0.25 * np.abs(np.sin(2 * np.pi * 4.5 * seg + rng.uniform(0, 6)))   # gentle letter strokes
+    fade = np.minimum(1, np.minimum(seg / 0.15, (seg[-1] - seg) / 0.2 + 1e-9))
     env[i0:i1] = np.maximum(env[i0:i1], flutter * fade)
-fx += pen * env * 0.09
+fx += pen * env * 0.03
 for a, z in TL["fills"]:                                       # highlighter swipe
     n = int(SR * (z - a))
-    add(fx, bandnoise(800, 3000, n) * np.sin(np.pi * np.arange(n) / n), a, 0.06)
+    add(fx, bandnoise(400, 1600, n) * np.sin(np.pi * np.arange(n) / n) ** 2, a, 0.02)
 
 for e in TL["events"]:
     d = e["t1"] - e["t0"]
     n = int(SR * d)
     tt = np.arange(n) / SR
     if e["type"] == "pour":                                     # water into the glass
-        gurgle = bandnoise(300, 2200, n) * (0.6 + 0.4 * np.sin(2 * np.pi * 8 * tt)) * np.sin(np.pi * tt / d) ** 0.6
-        add(fx, gurgle, e["t0"], 0.16)
+        gurgle = bandnoise(200, 1300, n) * (0.8 + 0.2 * np.sin(2 * np.pi * 6 * tt)) * np.sin(np.pi * tt / d) ** 1.2
+        add(fx, gurgle, e["t0"], 0.06)
     elif e["type"] == "flip":                                   # phone turned face down
-        add(fx, bandnoise(200, 1500, n) * np.sin(np.pi * tt / d) ** 2, e["t0"], 0.08)
-        k = np.arange(int(SR * 0.12)) / SR
-        add(fx, bandnoise(300, 2500, len(k)) * np.exp(-k * 45), e["t1"] - 0.02, 0.3)
+        add(fx, bandnoise(150, 900, n) * np.sin(np.pi * tt / d) ** 2, e["t0"], 0.04)
+        k = np.arange(int(SR * 0.25)) / SR
+        add(fx, bandnoise(120, 700, len(k)) * np.exp(-k * 20), e["t1"] - 0.02, 0.08)
     elif e["type"].startswith("breathe"):                       # soft air that rises / falls with the circle
         rise = np.sin(np.pi * tt / d) ** 2
         air = bandnoise(250, 1600 if e["type"].endswith("in") else 1100, n) * rise
-        add(fx, air, e["t0"], 0.07)
+        add(fx, air, e["t0"], 0.045)
+
+# a soft room around the effects so nothing sounds dry or sharp
+ir_n = int(SR * 0.9)
+ir = rng.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / SR * 5.5)
+ir /= np.sqrt(np.sum(ir ** 2))
+L = 1 << int(np.ceil(np.log2(N + ir_n)))
+wet = np.fft.irfft(np.fft.rfft(fx, L) * np.fft.rfft(ir, L), L)[:N]
+fx = 0.75 * fx + 0.35 * wet
 
 mix = music + fx
 mix /= np.max(np.abs(mix)) / 0.89
