@@ -3,10 +3,11 @@
 //   node videos/render.js videos/bunny-family                       -> bunny-family.mp4 (1080x1920)
 //   node videos/render.js videos/exam-tips "ar=16x9" exam-16x9.mp4   -> 1920x1080 version
 // The folder needs scene.html (defines window.setTime + window.DURATION; optional window.VIDEO_W/H,
-// defaulting to 1080x1920) and music.wav.
+// defaulting to 1080x1920, and window.frameKey for stop motion). music.wav is optional (silent if absent).
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 const FPS = 30;
 const here = path.resolve(process.argv[2] || '.');
@@ -31,18 +32,29 @@ const outName = process.argv[4] || path.basename(here) + '.mp4';
   const frames = Math.round(duration * FPS);
   console.log(`${w}x${h}, ${duration}s, ${frames} frames -> ${outName}`);
 
+  // music.wav is optional: without it the video is silent (e.g. the owner adds her own music)
+  const music = path.join(here, 'music.wav');
+  const audio = fs.existsSync(music) ? ['-i', music] : [];
+  const audioOut = audio.length ? ['-c:a', 'aac', '-b:a', '192k', '-shortest'] : ['-an'];
   const ff = spawn('ffmpeg', [
     '-y', '-v', 'error',
     '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
-    '-i', path.join(here, 'music.wav'),
+    ...audio,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-preset', 'medium',
-    '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+    ...audioOut, '-movflags', '+faststart',
     path.join(here, outName),
   ], { stdio: ['pipe', 'inherit', 'inherit'] });
 
+  // scenes animated "on twos" (stop motion) can expose window.frameKey(t): frames with the same key
+  // are identical, so the previous screenshot is reused instead of rendering again.
+  let lastKey, buf;
   for (let i = 0; i < frames; i++) {
-    await page.evaluate(t => setTime(t), i / FPS);
-    const buf = await page.screenshot({ type: 'jpeg', quality: 95 });
+    const key = await page.evaluate(t => (window.frameKey ? window.frameKey(t) : t), i / FPS);
+    if (key !== lastKey || !buf) {
+      await page.evaluate(t => setTime(t), i / FPS);
+      buf = await page.screenshot({ type: 'jpeg', quality: 95 });
+      lastKey = key;
+    }
     if (!ff.stdin.write(buf)) await new Promise(r => ff.stdin.once('drain', r));
     if (i % 60 === 0) console.log(`frame ${i}/${frames}`);
   }

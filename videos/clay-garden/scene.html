@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clay Garden</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; }
+  #stage { width: 1080px; height: 1920px; display: block; }
+</style>
+</head>
+<body>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920"></svg>
+<script src="motion.js"></script>
+<script>
+/* Clay Garden — a girl and her cat plant a flower. "Clay" style (plasticine), our own characters and set.
+ * Every shape gets a clay filter sized to it (soft dome + fingerprint texture, lit from the top-left).
+ * Stop motion: everything moves "on twos" at 15 poses per second with a tiny hand-made jitter.
+ * Beat sheet (motion-designer skill):
+ *   0–4   wide garden: clouds drift, chimney smoke, flowers sway
+ *   4–9   girl walks in carrying a pot (walk cycle, body bob, pigtails follow through); cat trots behind
+ *   9–12  she stops (settle), crouches (anticipation) and sets the pot down on an arc, stands up
+ *   12–13 cat sits by the pot, tail wagging
+ *   13–19 the flower grows: sprout pops (squash), stem stretches, leaves pop, the bud breathes in, then opens
+ *   19–24 butterflies arrive on arcs; the girl jumps twice (crouch → stretch → land), the cat hops
+ *   24–30 camera pulls back to the whole garden; the girl waves; hold
+ * No on-screen text; silent (the owner adds her own music).
+ */
+const { clamp, progress, ease, tween, spring, followThrough, squash, impact, arc, blink, noise } = Motion;
+const W = 1080, H = 1920, DURATION = 30, FPS_POSE = 15;
+window.DURATION = DURATION;
+window.frameKey = (t) => Math.floor(t * FPS_POSE);
+const S = Math.sin, TAU = Math.PI * 2;
+
+// ---------------- clay filters (by object size) ----------------
+function clayFilter(name, std, scale, rough) {
+  return `<filter id="${name}" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${std}" result="b"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="7" result="n"/>
+    <feComposite in="n" in2="b" operator="arithmetic" k1="0" k2="${rough}" k3=".88" k4="0" result="h"/>
+    <feDiffuseLighting in="h" surfaceScale="${scale}" diffuseConstant="1.1" lighting-color="#fff" result="d"><feDistantLight azimuth="235" elevation="50"/></feDiffuseLighting>
+    <feSpecularLighting in="h" surfaceScale="${scale}" specularConstant=".42" specularExponent="14" lighting-color="#fff8ec" result="sp"><feDistantLight azimuth="235" elevation="50"/></feSpecularLighting>
+    <feComposite in="SourceGraphic" in2="d" operator="arithmetic" k1="1.04" k2="0" k3="0" k4="0" result="lit"/>
+    <feComposite in="sp" in2="SourceAlpha" operator="in" result="spc"/>
+    <feComposite in="lit" in2="spc" operator="arithmetic" k1="0" k2="1" k3=".33" k4="0" result="all"/>
+    <feComposite in="all" in2="SourceAlpha" operator="in"/></filter>`;
+}
+const DEFS = clayFilter("cS", 5, 5, .03) + clayFilter("cM", 15, 13, .035) + clayFilter("cL", 34, 30, .04) + clayFilter("cXL", 70, 30, .012) + clayFilter("cSky", 90, 18, .006)
+  + `<filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="10" dy="16" stdDeviation="12" flood-color="#2b3a2a" flood-opacity=".26"/></filter>
+     <radialGradient id="contact"><stop offset="0" stop-color="#1f2b18" stop-opacity=".32"/><stop offset="1" stop-color="#1f2b18" stop-opacity="0"/></radialGradient>
+     <radialGradient id="vig" cx=".5" cy=".5" r=".75"><stop offset=".65" stop-color="#2a2414" stop-opacity="0"/><stop offset="1" stop-color="#2a2414" stop-opacity=".22"/></radialGradient>`;
+const clay = (size, inner, drop = false) => drop ? `<g filter="url(#drop)"><g filter="url(#c${size})">${inner}</g></g>` : `<g filter="url(#c${size})">${inner}</g>`;
+const contact = (x, y, rx, ry = rx * .22, o = 1) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="url(#contact)" opacity="${o}"/>`;
+
+// palette
+const P = {
+  sky: "#a8d1ea", sun: "#f7d04a", cloud: "#fbf8f2", hillA: "#8fd06a", hillB: "#76bd55", grass: "#84c860", path: "#ecd39e",
+  trunk: "#9a6440", leaf: "#6db54e", leafD: "#5aa242", wall: "#f5e4c6", roof: "#de5b4b", door: "#a8693f", window: "#9fd0ea",
+  skin: "#f4cda9", blush: "#f2948a", hair: "#5b3522", dress: "#b48fd8", collar: "#fff7ee", shoe: "#8a5236", sock: "#fbf6ef",
+  cat: "#ee9a4c", catL: "#fbe9d2", pot: "#cf6e40", potD: "#b45a32", soil: "#5a3a26", stem: "#5fa743", petal: "#f59bbb", petalD: "#ee7fa6",
+  center: "#f7d04a", mush: "#e0533f", rock: "#b9b3aa", fl1: "#f06a5a", fl2: "#7f8ff0", fl3: "#f7c84a", fl4: "#c78ae6",
+};
+
+// ---------------- background ----------------
+function sky(t) {
+  const cl = (x, y, s) => clay("M", `<g transform="translate(${x} ${y}) scale(${s})"><path d="M -150 40 q -10 -60 50 -66 q 20 -64 92 -44 q 52 -44 104 10 q 64 -2 54 62 q 8 46 -60 46 l -190 0 q -60 0 -50 -8 z" fill="${P.cloud}"/></g>`, true);
+  return `<g filter="url(#cSky)"><rect x="-200" y="-200" width="${W + 400}" height="1400" fill="${P.sky}"/></g>`
+    + clay("L", `<circle cx="850" cy="330" r="112" fill="${P.sun}"/>`, true)
+    + cl(250 + t * 6, 330, 1) + cl(700 - t * 4, 520, .8) + cl(140 + t * 3, 720, .6);
+}
+function hills() {
+  return clay("XL", `<path d="M -200 1250 Q 0 880 380 1000 Q 560 1060 620 1250 Z" fill="${P.hillA}"/>`)
+    + clay("XL", `<path d="M 380 1250 Q 640 900 960 960 Q 1180 1000 1300 1250 Z" fill="${P.hillB}"/>`);
+}
+function tree(x, y, s, t, fruit) {
+  const sw = S(t * 1.2 + x) * 2;
+  let blobs = "";
+  [[0, -330, 120], [-90, -270, 90], [90, -275, 95], [-40, -420, 85], [60, -410, 80]].forEach(([dx, dy, r], i) => blobs += `<circle cx="${dx}" cy="${dy}" r="${r}" fill="${i % 2 ? P.leaf : P.leafD}"/>`);
+  let dots = "";
+  if (fruit) [[-60, -330], [30, -280], [70, -380], [-20, -430], [-110, -260]].forEach(([dx, dy]) => dots += `<circle cx="${dx}" cy="${dy}" r="14" fill="${fruit}"/>`);
+  return `<g transform="translate(${x} ${y}) scale(${s})">${clay("M", `<path d="M -26 0 Q -18 -150 -12 -250 L 12 -250 Q 18 -150 26 0 Z" fill="${P.trunk}"/>`, true)}
+    <g transform="rotate(${sw} 0 -250)">${clay("L", blobs, true)}${dots ? clay("S", dots) : ""}</g></g>`;
+}
+function house(t) {
+  const smoke = [0, 1, 2, 3].map(i => { const u = ((t * 0.22 + i / 4) % 1); return `<circle cx="${905 + u * 30 + S(u * 6 + i) * 10}" cy="${955 - u * 260}" r="${18 + u * 30}" fill="#f4f1ec" opacity="${Math.min(1, (1 - u) * 1.6)}"/>`; }).join("");
+  return clay("M", smoke)
+    + clay("M", `<rect x="880" y="960" width="48" height="110" rx="8" fill="#c9785a"/>`, true)
+    + clay("L", `<path d="M 690 1250 L 690 1110 Q 690 1080 720 1080 L 930 1080 Q 960 1080 960 1110 L 960 1250 Z" fill="${P.wall}"/>`, true)
+    + clay("M", `<path d="M 650 1110 Q 660 1080 700 1050 L 800 960 Q 825 940 850 960 L 960 1050 Q 1000 1080 1000 1110 Q 825 1135 650 1110 Z" fill="${P.roof}"/>`, true)
+    + clay("M", `<path d="M 790 1250 L 790 1185 Q 790 1150 825 1150 Q 860 1150 860 1185 L 860 1250 Z" fill="${P.door}"/>`)
+    + clay("S", `<circle cx="730" cy="1165" r="28" fill="${P.window}"/><rect x="895" y="1140" width="44" height="52" rx="12" fill="${P.window}"/><circle cx="848" cy="1205" r="5" fill="${P.sun}"/>`);
+}
+function ground() {
+  return clay("XL", `<path d="M -200 1250 Q 300 1180 640 1240 Q 900 1200 1300 1240 L 1300 2200 L -200 2200 Z" fill="${P.grass}"/>`)
+    + clay("L", `<path d="M -200 1520 Q 260 1470 560 1515 Q 820 1530 1300 1560 L 1300 1720 Q 600 1680 -200 1720 Z" fill="${P.path}"/>`)
+    + clay("S", [[180, 1600], [420, 1640], [650, 1610], [960, 1650]].map(([x, y], i) => `<ellipse cx="${x}" cy="${y}" rx="${26 + i % 2 * 8}" ry="12" fill="#d9bd85"/>`).join("")) + clay("M", [[840, 1460, 34], [826, 1390, 30], [834, 1330, 26], [826, 1280, 22]].map(([x, y, r]) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * .5}" fill="#e3c98f"/>`).join(""));
+}
+function flowerSmall(x, y, s, col, t, ph) {
+  const sw = S(t * 1.6 + ph) * 5;
+  const petals = [0, 1, 2, 3, 4].map(i => `<circle cx="${Math.cos(i / 5 * TAU) * 15}" cy="${Math.sin(i / 5 * TAU) * 15}" r="12" fill="${col}"/>`).join("");
+  return `<g transform="translate(${x} ${y}) scale(${s}) rotate(${sw})">${clay("S", `<path d="M 0 0 L 0 -70" stroke="${P.stem}" stroke-width="9" stroke-linecap="round"/><ellipse cx="14" cy="-30" rx="14" ry="7" fill="${P.stem}" transform="rotate(-30 14 -30)"/>`)}
+    <g transform="translate(0 -78)">${clay("S", petals)}${clay("S", `<circle r="9" fill="${P.center}"/>`)}</g></g>`;
+}
+function foreground(t) {
+  const mush = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})">${clay("M", `<path d="M -22 0 Q -26 -50 -18 -70 L 18 -70 Q 26 -50 22 0 Z" fill="#f6eedf"/>`, true)}
+    ${clay("M", `<path d="M -80 -62 Q -76 -150 0 -152 Q 76 -150 80 -62 Q 0 -48 -80 -62 Z" fill="${P.mush}"/>`, true)}${clay("S", `<circle cx="-34" cy="-104" r="13" fill="#fff"/><circle cx="20" cy="-125" r="10" fill="#fff"/><circle cx="40" cy="-84" r="12" fill="#fff"/>`)}</g>`;
+  const bush = (x, y, s, c) => `<g transform="translate(${x} ${y}) scale(${s})">${clay("L", `<circle cx="-60" cy="-50" r="70" fill="${c}"/><circle cx="20" cy="-80" r="85" fill="${c}"/><circle cx="90" cy="-40" r="60" fill="${c}"/>`, true)}</g>`;
+  return bush(60, 1480, .9, P.leafD) + bush(1040, 1420, .8, P.leaf)
+    + clay("M", `<ellipse cx="985" cy="1505" rx="60" ry="38" fill="${P.rock}"/><ellipse cx="70" cy="1755" rx="48" ry="30" fill="${P.rock}"/>`, true)
+    + flowerSmall(300, 1440, .9, P.fl1, t, 0) + flowerSmall(360, 1460, .7, P.fl3, t, 1) + flowerSmall(940, 1440, .9, P.fl4, t, 2) + flowerSmall(600, 1280, .6, P.fl2, t, 3)
+    + flowerSmall(880, 1830, 1.3, P.fl2, t, 4) + flowerSmall(980, 1860, 1.2, P.fl3, t, 5) + flowerSmall(800, 1880, 1.1, P.fl1, t, 6)
+    + mush(150, 1850, 1.1) + mush(290, 1890, .7);
+}
+
+// ---------------- story timing ----------------
+const WALK0 = 4.0, WALK1 = 9.0, GIRL_X0 = -170, GIRL_X1 = 400, GROUND_Y = 1585;
+const CROUCH0 = 9.6, PLACE = 10.6, STAND = 11.6;
+const POT_X = 610, POT_Y = 1600;
+const SPROUT = 13.0, STEM0 = 13.3, STEM1 = 15.6, BUD = 15.4, OPEN = 17.0;
+const JUMPS = [19.6, 20.8], WAVE0 = 25.0;
+
+function girlState(t) {
+  const st = { x: GIRL_X1, y: 0, walk: 0, crouch: 0, arms: "hold", sx: 1, sy: 1, joy: false, pig: 0, pot: null };
+  if (t < WALK1) {
+    const u = progress(t, WALK0, WALK1 - WALK0);
+    st.x = GIRL_X0 + (GIRL_X1 - GIRL_X0) * ease.outQuad(u);   // slows into the stop
+    st.walk = (t - WALK0) * 2 * Math.PI * 1.0;                 // 2 steps per second
+    st.moving = u < 1 && t >= WALK0;
+  }
+  st.pig = st.moving ? S(st.walk * 2) * 10 : followThrough(t, WALK1, 14, 1.6, 2.2);
+  // crouch to set the pot down, then stand
+  st.crouch = tween(t, [[CROUCH0, 0], [PLACE, 1, "inOutSine"], [STAND - .2, 1], [STAND + .4, 0, "inOutSine"]]);
+  if (t >= CROUCH0 && t < STAND) st.arms = "place";
+  else if (t >= STAND && t < OPEN) st.arms = "down";
+  else if (t >= OPEN && t < JUMPS[0] - 0.2) { st.arms = "cheeks"; st.joy = true; }
+  else if (t >= JUMPS[0] - 0.2 && t < WAVE0) { st.arms = "up"; st.joy = true; }
+  else if (t >= WAVE0) { st.arms = "wave"; st.joy = true; }
+  for (const j of JUMPS) { const r = Motion.jump(t, j, { height: 110, airTime: .5, crouchTime: .18 }); if (t >= j && t < j + 1.1) { st.y = -r.y; st.sx = r.sx; st.sy = r.sy; } }
+  if (st.y) st.pig = S((t - JUMPS[0]) * 9) * 12;
+  return st;
+}
+function potPos(t, gs) {   // pot travels from her hands to the ground on an arc
+  if (t < CROUCH0) return [gs.x, GROUND_Y - 215 + Math.abs(S(gs.walk)) * -8, 0];
+  if (t < PLACE) { const u = ease.inOutSine(progress(t, CROUCH0, PLACE - CROUCH0)); const p = arc([gs.x, GROUND_Y - 215], [POT_X, POT_Y], -60, u); return [p[0], p[1], u]; }
+  return [POT_X, POT_Y, 1];
+}
+
+// ---------------- characters ----------------
+function girl(t) {
+  const g = girlState(t);
+  const c = g.crouch, bob = g.moving ? -Math.abs(S(g.walk)) * 10 : 0;
+  const hipY = -150 + 60 * c, legLen = 140 - 60 * c;
+  const lean = 14 * c;
+  const legA = g.moving ? S(g.walk) * 20 : 0;
+  const leg = (side, a) => `<g transform="rotate(${a} ${side * 24} ${hipY})">
+      ${clay("M", `<rect x="${side * 24 - 15}" y="${hipY}" width="30" height="${legLen}" rx="15" fill="${P.skin}"/><rect x="${side * 24 - 16}" y="${hipY + legLen - 40}" width="32" height="30" rx="12" fill="${P.sock}"/>`)}
+      ${clay("M", `<ellipse cx="${side * 24 + 12}" cy="${hipY + legLen - 6}" rx="34" ry="20" fill="${P.shoe}"/>`)}</g>`;
+  // arms: hands by mode (local coords around the torso)
+  const sh = [[-62, -310], [62, -310]];
+  let hands;
+  const potLocal = () => { const [px, py] = potPos(t, g); return [px - g.x, py - (GROUND_Y + g.y)]; };
+  if (g.arms === "hold") hands = [[-46, -232], [46, -232]];
+  else if (g.arms === "place") { const [px, py] = potLocal(); hands = [[px - 48, py - 70], [px + 48, py - 70]]; }
+  else if (g.arms === "down") hands = [[-78, -180], [78, -180]];
+  else if (g.arms === "cheeks") hands = [[-62, -392], [62, -392]];
+  else if (g.arms === "up") hands = [[-130, -520 + S(t * 8) * 10], [130, -520 - S(t * 8) * 10]];
+  else hands = [[-78, -180], [140 + S((t - WAVE0) * 7) * 26, -500]];
+  const arm = (s, hnd) => clay("M", `<path d="M ${s[0]} ${s[1]} Q ${(s[0] + hnd[0]) / 2 + (s[0] < 0 ? -26 : 26)} ${(s[1] + hnd[1]) / 2} ${hnd[0]} ${hnd[1]}" stroke="${P.dress}" stroke-width="36" stroke-linecap="round" fill="none"/>`)
+    + clay("S", `<circle cx="${hnd[0]}" cy="${hnd[1]}" r="21" fill="${P.skin}"/>`);
+  const op = blink(t, 3.1, .4);
+  const eye = (x) => g.joy ? `<path d="M ${x - 13} -428 Q ${x} -446 ${x + 13} -428" stroke="#2a1f1a" stroke-width="7" stroke-linecap="round" fill="none"/>`
+    : `<ellipse cx="${x}" cy="-432" rx="10" ry="${Math.max(1.5, 13 * op)}" fill="#2a1f1a"/><circle cx="${x + 3}" cy="-437" r="3.5" fill="#fff" opacity="${op}"/>`;
+  const mouth = g.joy ? `<path d="M -22 -392 Q 0 -360 22 -392 Z" fill="#a8473e"/>` : `<path d="M -16 -390 Q 0 -376 16 -390" stroke="#a8473e" stroke-width="6" stroke-linecap="round" fill="none"/>`;
+  const pig = (side) => `<g transform="rotate(${g.pig * side} ${side * 98} -470)">${clay("M", `<circle cx="${side * 128}" cy="-462" r="46" fill="${P.hair}"/>`)}${clay("S", `<circle cx="${side * 100}" cy="-468" r="14" fill="${P.petal}"/>`)}</g>`;
+  const upper = `<g transform="translate(0 ${60 * c + bob}) rotate(${lean} 0 ${hipY - 60 * c})">
+      ${pig(-1)}${pig(1)}
+      ${clay("L", `<ellipse cx="0" cy="-452" rx="116" ry="110" fill="${P.hair}"/>`)}
+      ${clay("L", `<path d="M -58 -320 Q 0 -340 58 -320 L 96 -140 Q 0 -120 -96 -140 Z" fill="${P.dress}"/>`, true)}
+      ${clay("S", `<path d="M -40 -326 Q -20 -300 0 -322 Q 20 -300 40 -326 Q 0 -340 -40 -326 Z" fill="${P.collar}"/>`)}
+      ${g.arms === "hold" ? "" : ""}
+      ${clay("L", `<circle cx="0" cy="-430" r="98" fill="${P.skin}"/>`)}
+      ${clay("M", `<path d="M -100 -440 Q -96 -540 0 -546 Q 96 -540 100 -440 Q 60 -500 0 -500 Q -50 -500 -100 -440 Z" fill="${P.hair}"/>`)}
+      ${clay("S", `<circle cx="-60" cy="-398" r="17" fill="${P.blush}"/><circle cx="60" cy="-398" r="17" fill="${P.blush}"/>`)}
+      ${eye(-34)}${eye(34)}${mouth}
+      ${g.arms === "hold" || g.arms === "place" ? "" : arm(sh[0], hands[0]) + arm(sh[1], hands[1])}
+    </g>`;
+  const armsFront = (g.arms === "hold" || g.arms === "place") ? `<g transform="translate(0 ${60 * c + bob}) rotate(${lean} 0 ${hipY - 60 * c})">${arm(sh[0], hands[0])}${arm(sh[1], hands[1])}</g>` : "";
+  const jitter = `translate(${noise(Math.floor(t * 15) * 0.7, 3) * 1.2} ${noise(Math.floor(t * 15) * 0.7, 9) * 1.2})`;
+  return { x: g.x, y: g.y, state: g,
+    svg: `<g transform="translate(${g.x} ${GROUND_Y + g.y}) ${jitter} scale(${g.sx} ${g.sy})">${leg(-1, legA)}${leg(1, -legA)}${upper}</g>`,
+    front: armsFront ? `<g transform="translate(${g.x} ${GROUND_Y + g.y}) ${jitter} scale(${g.sx} ${g.sy})">${armsFront}</g>` : "" };
+}
+function cat(t) {
+  const gx = girlState(t).x;
+  const followX = Math.min(gx - 190, 230), sitX = 790;
+  let x, sit = 0, trot = 0, hop = 0;
+  if (t < 11.8) { x = Math.max(-300, followX - 40 + 60 * progress(t, 4, 5)); trot = t > 4.3 && t < 9.4 ? (t - 4) * 2 * TAU : 0; }
+  else { const u = ease.inOutSine(progress(t, 11.8, 1.4)); x = 230 + (sitX - 230) * u; trot = u < 1 ? (t - 11.8) * 2 * TAU : 0; sit = ease.inOutSine(progress(t, 13.0, .5)); }
+  const hops = [17.3, 20.0];
+  for (const h of hops) { const r = Motion.jump(t, h, { height: 70, airTime: .4, crouchTime: .14 }); if (t >= h && t < h + .8) hop = r.y; }
+  const wag = S(t * (sit ? 5 : 8)) * 18;
+  const legs = [-40, -16, 24, 48].map((lx, i) => { const a = trot ? S(trot + (i % 2) * Math.PI) * 14 : 0; return `<rect x="${lx - 9}" y="-34" width="18" height="${34 - sit * 10}" rx="9" fill="${P.cat}" transform="rotate(${a} ${lx} -34)"/>`; }).join("");
+  const bodyY = -55 - sit * 10, headX = 72 - sit * 34, headY = -112 - sit * 30;
+  const eyeO = blink(t, 2.7, 1.1);
+  return `<g transform="translate(${x} ${GROUND_Y + 20 - hop}) scale(.95)">
+    ${clay("M", `<path d="M -62 ${bodyY - 5} Q -120 ${bodyY - 40} -110 ${bodyY - 95}" stroke="${P.cat}" stroke-width="20" stroke-linecap="round" fill="none" transform="rotate(${wag} -62 ${bodyY - 5})"/>`)}
+    ${clay("S", legs)}
+    ${clay("M", `<ellipse cx="${sit * 10}" cy="${bodyY}" rx="${72 - sit * 14}" ry="${44 + sit * 12}" fill="${P.cat}"/>`, true)}
+    ${clay("S", `<path d="M ${headX - 34} ${headY - 30} L ${headX - 24} ${headY - 74} L ${headX + 2} ${headY - 40} Z M ${headX + 34} ${headY - 30} L ${headX + 26} ${headY - 74} L ${headX} ${headY - 40} Z" fill="${P.cat}"/>`)}
+    ${clay("M", `<circle cx="${headX}" cy="${headY}" r="46" fill="${P.cat}"/>`)}
+    ${clay("S", `<ellipse cx="${headX + 4}" cy="${headY + 18}" rx="24" ry="16" fill="${P.catL}"/>`)}
+    <ellipse cx="${headX - 14}" cy="${headY - 6}" rx="6" ry="${Math.max(1, 8 * eyeO)}" fill="#2a1f1a"/><ellipse cx="${headX + 18}" cy="${headY - 6}" rx="6" ry="${Math.max(1, 8 * eyeO)}" fill="#2a1f1a"/>
+    <path d="M ${headX} ${headY + 10} l -5 -5 l 10 0 Z" fill="#c9605a"/>
+  </g>`;
+}
+function potAndFlower(t, gs) {
+  const [px, py, placed] = potPos(t, gs);
+  const pot = `<g transform="translate(${px} ${py})">${clay("M", `<path d="M -48 0 L -58 -95 L 58 -95 L 48 0 Z" fill="${P.pot}"/>`, true)}
+    ${clay("M", `<rect x="-66" y="-118" width="132" height="30" rx="12" fill="${P.potD}"/>`)}${clay("S", `<ellipse cx="0" cy="-116" rx="54" ry="10" fill="${P.soil}"/>`)}</g>`;
+  if (t < SPROUT) return pot;
+  // growth (pose to pose + overshoot), sways gently once grown
+  const sproutS = ease.outBack(progress(t, SPROUT, .4), 2.6);
+  const h = 250 * ease.outCubic(progress(t, STEM0, STEM1 - STEM0));
+  const sway = S(t * 1.4) * 6 * clamp(progress(t, STEM1, 1));
+  const top = [px + sway, py - 116 - Math.max(18 * sproutS, h)];
+  const leaf = (k, side, t0) => { const s = ease.outBack(progress(t, t0, .45), 2.4); if (s <= 0) return "";
+    const y = py - 116 - h * k, x = px + sway * k; return `<ellipse cx="${x + side * 34 * s}" cy="${y}" rx="${36 * s}" ry="${16 * s}" fill="${P.stem}" transform="rotate(${side * -28} ${x} ${y})"/>`; };
+  const budS = ease.outCubic(progress(t, BUD, .8));
+  const breath = t > OPEN - .5 && t < OPEN ? squash(-0.18 * Math.sin(Math.PI * progress(t, OPEN - .5, .5))) : [1, 1];   // anticipation
+  const open = (i) => ease.outBack(progress(t, OPEN + i * .06, .55), 2.2);
+  let bloom = "";
+  if (t < OPEN) bloom = budS > 0 ? `<g transform="translate(${top[0]} ${top[1]}) scale(${breath[0]} ${breath[1]})">${clay("M", `<ellipse cx="0" cy="-22" rx="${26 * budS}" ry="${36 * budS}" fill="${P.petalD}"/>`)}</g>` : "";
+  else {
+    const petals = [0, 1, 2, 3, 4, 5].map(i => { const a = i / 6 * 360, s = open(i); return `<ellipse cx="0" cy="${-44 * s}" rx="${30 * s}" ry="${46 * s}" fill="${i % 2 ? P.petal : P.petalD}" transform="rotate(${a})"/>`; }).join("");
+    const cs = ease.outBack(progress(t, OPEN + .3, .4), 3);
+    const twist = S(t * 1.1) * 4;
+    bloom = `<g transform="translate(${top[0]} ${top[1] - 20}) rotate(${twist})">${clay("M", petals, true)}${clay("S", `<circle r="${30 * cs}" fill="${P.center}"/>`)}</g>`;
+  }
+  return pot + clay("S", `<path d="M ${px} ${py - 116} Q ${px + sway * .4} ${(py - 116 + top[1]) / 2} ${top[0]} ${top[1]}" stroke="${P.stem}" stroke-width="${16 * Math.min(1, sproutS)}" stroke-linecap="round" fill="none"/>
+    ${leaf(.35, -1, 14.1)}${leaf(.6, 1, 14.7)}`) + bloom;
+}
+function sparkles(t, x, y, t0) {
+  const u = (t - t0) / 1.2; if (u < 0 || u > 1) return "";
+  return [...Array(8)].map((_, i) => { const a = i / 8 * TAU, r = 70 + u * 170, s = (1 - u) * 1.1;
+    return `<g transform="translate(${x + Math.cos(a) * r} ${y + Math.sin(a) * r}) scale(${s}) rotate(${u * 120})"><path d="M 0 -20 L 6 -6 L 20 0 L 6 6 L 0 20 L -6 6 L -20 0 L -6 -6 Z" fill="#fff6c8"/></g>`; }).join("");
+}
+function butterflies(t) {
+  if (t < 19) return "";
+  const bf = (k, col) => {
+    const tt = t - 19 - k * .6;
+    if (tt < 0) return "";
+    const enter = ease.outCubic(clamp(tt / 3));
+    const cx = POT_X + Math.cos(tt * 1.3 + k * 3) * 120, cy = POT_Y - 430 + Math.sin(tt * 2.1 + k) * 60;
+    const x = 1250 + (cx - 1250) * enter, y = 700 + (cy - 700) * enter;
+    const f = Math.abs(S(tt * 14 + k));
+    return `<g transform="translate(${x} ${y}) rotate(${S(tt * 2 + k) * 14})">${clay("S", `<g transform="scale(${.3 + f * .7} 1)"><ellipse cx="-24" cy="-10" rx="26" ry="20" fill="${col}"/><ellipse cx="24" cy="-10" rx="26" ry="20" fill="${col}"/><ellipse cx="-16" cy="14" rx="16" ry="13" fill="${col}"/><ellipse cx="16" cy="14" rx="16" ry="13" fill="${col}"/></g><rect x="-5" y="-22" width="10" height="44" rx="5" fill="#4a3a30"/>`)}</g>`;
+  };
+  return bf(0, "#9fc6f5") + bf(1, "#f7d36a");
+}
+
+// ---------------- camera ----------------
+function camera(t) {
+  const z = tween(t, [[0, 1.0], [4, 1.0], [10, 1.14, "inOutSine"], [22, 1.16], [26.5, 1.0, "inOutSine"]]);
+  const fx = tween(t, [[0, 540], [4, 540], [10, 520, "inOutSine"], [22, 560], [26.5, 540, "inOutSine"]]);
+  const fy = tween(t, [[0, 960], [4, 960], [10, 1270, "inOutSine"], [22, 1250], [26.5, 960, "inOutSine"]]);
+  return `translate(${W / 2 - fx * z} ${H / 2 - fy * z}) scale(${z})`;
+}
+
+function scene(tRaw) {
+  const t = Math.floor(tRaw * FPS_POSE) / FPS_POSE;   // stop motion: one pose per 1/15 s
+  const G = girl(t);
+  const [px, py] = potPos(t, G.state);
+  return `<defs>${DEFS}</defs>
+  <g transform="${camera(t)}">
+    ${sky(t)}${hills()}${tree(130, 1230, .95, t, "#f2735f")}${tree(1000, 1120, .75, t, null)}${house(t)}
+    ${ground()}${foreground(t)}
+    ${contact(G.x, GROUND_Y + 6, 120 * (1 - Math.min(.5, -G.y / 300)))}
+    ${contact(px, py + 4, 80)}
+    ${cat(t)}
+    ${G.svg}
+    ${potAndFlower(t, G.state)}
+    ${G.front}
+    ${sparkles(t, POT_X, POT_Y - 380, OPEN + .2)}
+    ${butterflies(t)}
+  </g>
+  <rect width="${W}" height="${H}" fill="url(#vig)"/>`;
+}
+
+const svg = document.getElementById("stage");
+window.setTime = (t) => { svg.innerHTML = scene(t); };
+setTime(Number(new URLSearchParams(location.search).get("t") || 18));
+</script>
+</body>
+</html>
