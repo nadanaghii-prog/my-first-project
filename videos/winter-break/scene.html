@@ -39,12 +39,12 @@ const COL = {
 
 // ---------------- layout ----------------
 const L = AR === "16x9"
-  ? { fx: 380, fy: 132, fw: 1160, fh: 748, inset: 34, r: 150, sillY: 880, sillX0: 320, sillX1: 1600,
-      cx: 960, label: 245, icon: 352, title: 488, sub: 562, titleNoIcon: 455, subNoIcon: 535, tSize: 86, sSize: 44,
-      moon: [1330, 285], mug: 520, books: 1360, pine: 1480, lockW: 70 }
-  : { fx: 80, fy: 290, fw: 920, fh: 1360, inset: 32, r: 130, sillY: 1650, sillX0: 40, sillX1: 1040,
-      cx: 540, label: 660, icon: 795, title: 980, sub: 1055, titleNoIcon: 930, subNoIcon: 1010, tSize: 84, sSize: 44,
-      moon: [800, 480], mug: 230, books: 760, pine: 920, lockW: 80 };
+  ? { fx: 70, fy: 40, fw: 1780, fh: 920, inset: 36, r: 190, sillY: 958, sillX0: 20, sillX1: 1900,
+      cx: 960, label: 318, icon: 425, title: 585, sub: 668, titleNoIcon: 535, subNoIcon: 625, tSize: 108, sSize: 54,
+      moon: [1580, 270], mug: 475, books: 1406, pine: 1537, lockW: 96, PS: 1.3 }
+  : { fx: 30, fy: 40, fw: 1020, fh: 1720, inset: 34, r: 150, sillY: 1758, sillX0: 0, sillX1: 1080,
+      cx: 540, label: 720, icon: 865, title: 1060, sub: 1142, titleNoIcon: 1000, subNoIcon: 1090, tSize: 96, sSize: 50,
+      moon: [830, 430], mug: 271, books: 741, pine: 864, lockW: 100, PS: 1.3 };
 const G = { x: L.fx + L.inset, y: L.fy + L.inset, w: L.fw - 2 * L.inset, h: L.fh - 2 * L.inset };   // glass
 const glassPath = (x, y, w, h, r) => `M ${x} ${y + h} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${x + w - r} ${y} Q ${x + w} ${y} ${x + w} ${y + r} L ${x + w} ${y + h} Z`;
 
@@ -109,7 +109,7 @@ function sill() {
     <rect x="${L.sillX0}" y="${L.sillY + 40}" width="${L.sillX1 - L.sillX0}" height="14" rx="6" fill="${COL.frameD}"/>`;
 }
 function lights(t) {
-  const n = AR === "16x9" ? 16 : 13, x0 = L.fx + 40, x1 = L.fx + L.fw - 40, y0 = L.fy + 22;
+  const n = AR === "16x9" ? 24 : 16, x0 = L.fx + 40, x1 = L.fx + L.fw - 40, y0 = L.fy + 22;
   let wire = `M ${x0} ${y0}`, bulbs = "";
   for (let i = 0; i < n; i++) {
     const u = (i + .5) / n, x = x0 + (x1 - x0) * u;
@@ -182,26 +182,26 @@ const LOGO_R = 1538 / 1213;
 function lockup(t) {
   const o = Math.min(ease.inOutSine(progress(t, 0.6, 1.2)), 1 - ease.inOutSine(progress(t, END, 1.0)));
   if (o <= 0) return "";
-  const w = L.lockW, h = w * LOGO_R, x = AR === "16x9" ? 40 : 36, y = AR === "16x9" ? 30 : 40, tx = x + w + 18;
+  const w = L.lockW, h = w * LOGO_R, x = G.x + 40, y = G.y + 92, tx = x + w + 22;
   const name = AR === "16x9"
-    ? `<text x="${tx}" y="${y + h / 2 + 11}" font-family="El Messiri" font-weight="700" font-size="32" fill="${COL.cream}">Ellesmere College Riyadh</text>`
-    : `<text x="${tx}" y="${y + h / 2 - 6}" font-family="El Messiri" font-weight="700" font-size="34" fill="${COL.cream}">Ellesmere College</text>
-       <text x="${tx}" y="${y + h / 2 + 34}" font-family="El Messiri" font-weight="700" font-size="34" fill="${COL.gold}">Riyadh</text>`;
+    ? `<text x="${tx}" y="${y + h / 2 + 15}" font-family="El Messiri" font-weight="700" font-size="44" fill="${COL.cream}">Ellesmere College Riyadh</text>`
+    : `<text x="${tx}" y="${y + h / 2 - 8}" font-family="El Messiri" font-weight="700" font-size="44" fill="${COL.cream}">Ellesmere College</text>
+       <text x="${tx}" y="${y + h / 2 + 42}" font-family="El Messiri" font-weight="700" font-size="44" fill="${COL.gold}">Riyadh</text>`;
   return `<g opacity="${o.toFixed(3)}"><g filter="url(#logoLift)"><image href="logo.png" x="${x}" y="${y}" width="${w}" height="${h}"/></g>${name}</g>`;
 }
 function ending(t) {
   const u = ease.outCubic(progress(t, END + .4, 1.4));
   if (u <= 0) return "";
   const n = ease.outCubic(progress(t, END + 1.3, 1.0)), m = ease.outCubic(progress(t, END + 2.2, 1.2));
-  const cw = AR === "16x9" ? 150 : 250, ch = cw * LOGO_R;
-  const top = AR === "16x9" ? G.y + 72 : G.y + 210;
-  const nameY = top + ch + (AR === "16x9" ? 62 : 78), lineY = nameY + 34, msgY = lineY + (AR === "16x9" ? 98 : 120);
+  const cw = AR === "16x9" ? 210 : 320, ch = cw * LOGO_R;
+  const top = AR === "16x9" ? G.y + 70 : G.y + 260;
+  const nameY = top + ch + (AR === "16x9" ? 74 : 92), lineY = nameY + 40, msgY = lineY + (AR === "16x9" ? 112 : 136);
   const msg = AR === "16x9" ? [`Enjoy your winter break!`] : [`Enjoy your`, `winter break!`];
   return `<circle cx="${L.cx}" cy="${top + ch / 2}" r="${cw * 1.05}" fill="url(#crestGlow)" opacity="${u.toFixed(3)}"/>
     <g opacity="${u.toFixed(3)}" transform="translate(${L.cx} ${top + ch / 2}) scale(${0.94 + 0.06 * u}) translate(${-L.cx} ${-(top + ch / 2)})"><g filter="url(#logoLift)"><image href="logo.png" x="${L.cx - cw / 2}" y="${top}" width="${cw}" height="${ch}"/></g></g>
-    <text x="${L.cx}" y="${nameY + (1 - n) * 16}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 50 : 56}" fill="${COL.gold}" opacity="${n.toFixed(3)}">Ellesmere College Riyadh</text>
-    <path d="M ${L.cx - 80} ${lineY} L ${L.cx + 80} ${lineY}" stroke="${COL.gold}" stroke-width="2" opacity="${n.toFixed(3)}"/>
-    ${msg.map((line, i) => `<text x="${L.cx}" y="${msgY + i * 100 + (1 - m) * 20}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 88 : 96}" fill="${COL.cream}" opacity="${m.toFixed(3)}" filter="url(#textGlow)">${line}</text>`).join("")}`;
+    <text x="${L.cx}" y="${nameY + (1 - n) * 16}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 68 : 70}" fill="${COL.gold}" opacity="${n.toFixed(3)}">Ellesmere College Riyadh</text>
+    <path d="M ${L.cx - 110} ${lineY} L ${L.cx + 110} ${lineY}" stroke="${COL.gold}" stroke-width="2" opacity="${n.toFixed(3)}"/>
+    ${msg.map((line, i) => `<text x="${L.cx}" y="${msgY + i * 112 + (1 - m) * 20}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 104 : 108}" fill="${COL.cream}" opacity="${m.toFixed(3)}" filter="url(#textGlow)">${line}</text>`).join("")}`;
 }
 
 // ---------------- frame ----------------
@@ -224,10 +224,9 @@ function scene(t) {
   <g transform="translate(${W / 2 * (1 - z)} ${H / 2 * (1 - z)}) scale(${z})">
     <rect x="-100" y="-100" width="${W + 200}" height="${H + 200}" fill="url(#wall)"/>
     <rect x="-100" y="-100" width="${W + 200}" height="${H + 200}" fill="url(#warm)"/>
-    <g clip-path="url(#glassClip)">${outside(t)}${messages(t)}${ending(t)}</g>
-    ${windowFrame()}${lights(t)}${sill()}${props(t)}
+    <g clip-path="url(#glassClip)">${outside(t)}${lockup(t)}${messages(t)}${ending(t)}</g>
+    ${windowFrame()}${lights(t)}${sill()}<g transform="translate(${L.cx} ${L.sillY}) scale(${L.PS}) translate(${-L.cx} ${-L.sillY})">${props(t)}</g>
   </g>
-  ${lockup(t)}
   <rect width="${W}" height="${H}" fill="${COL.wallD}" opacity="${fade.toFixed(3)}"/>`;
 }
 
