@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Winter Break</title>
+<link rel="stylesheet" href="../../fonts/fonts.css">
+<style>
+  html, body { margin: 0; padding: 0; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+<script src="motion.js"></script>
+<script>
+/* Winter Break — end of Term 1 for Ellesmere College Riyadh. Cosy winter window at night.
+ * ?ar=16x9 (school screen) | 9x16 (platform). Silent (the school adds music). Script: SCRIPT.md.
+ * Fonts: El Messiri (titles), Almarai (small text) — the school's fonts. Colours follow the crest:
+ * navy and gold, with ice blue and cream for winter.
+ * Motion (motion-designer): one calm frame that never cuts; messages arrive with a soft rise and fade
+ * (slow in / slow out), icons draw themselves, snow falls continuously (straight ahead), lights twinkle,
+ * steam drifts (secondary action), the camera breathes very slowly (moving hold).
+ */
+const { clamp, progress, ease, tween } = Motion;
+const Q = new URLSearchParams(location.search);
+const AR = Q.get("ar") || "16x9";
+const W = AR === "16x9" ? 1920 : 1080, H = AR === "16x9" ? 1080 : 1920;
+window.VIDEO_W = W; window.VIDEO_H = H;
+const svg = document.getElementById("stage");
+svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+const S = Math.sin, C = Math.cos, TAU = Math.PI * 2;
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+const COL = {
+  wall: "#1c2150", wallD: "#12163a", frame: "#f3e9d8", frameD: "#d9cbb3", skyT: "#121638", skyB: "#2d3a78",
+  cream: "#fbf6ea", ice: "#c3dcf2", gold: "#d4b46a", goldD: "#b89a52", snow: "#ffffff", hill: "#dbe8f5", hillD: "#b9cde3",
+  pine: "#2f5f5a", mug: "#c75b4a", cocoa: "#7a4a32", book1: "#3d5a8a", book2: "#d4b46a", book3: "#a14e46",
+};
+
+// ---------------- layout ----------------
+const L = AR === "16x9"
+  ? { fx: 380, fy: 132, fw: 1160, fh: 748, inset: 34, r: 150, sillY: 880, sillX0: 320, sillX1: 1600,
+      cx: 960, label: 245, icon: 352, title: 488, sub: 562, titleNoIcon: 455, subNoIcon: 535, tSize: 86, sSize: 44,
+      moon: [1330, 285], mug: 520, books: 1360, pine: 1480, lockW: 70 }
+  : { fx: 80, fy: 290, fw: 920, fh: 1360, inset: 32, r: 130, sillY: 1650, sillX0: 40, sillX1: 1040,
+      cx: 540, label: 660, icon: 795, title: 980, sub: 1055, titleNoIcon: 930, subNoIcon: 1010, tSize: 84, sSize: 44,
+      moon: [800, 480], mug: 230, books: 760, pine: 920, lockW: 80 };
+const G = { x: L.fx + L.inset, y: L.fy + L.inset, w: L.fw - 2 * L.inset, h: L.fh - 2 * L.inset };   // glass
+const glassPath = (x, y, w, h, r) => `M ${x} ${y + h} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${x + w - r} ${y} Q ${x + w} ${y} ${x + w} ${y + r} L ${x + w} ${y + h} Z`;
+
+// ---------------- the messages (SCRIPT.md) ----------------
+const BEATS = [
+  { t0: 2.2, t1: 8.0, title: ["Term 1"], sub: "complete!", icon: "tick", subGold: true },
+  { t0: 8.0, t1: 14.0, title: ["You worked hard."], sub: "Be proud of every step you took." },
+  { t0: 14.0, t1: 20.0, title: ["Now it's time to rest"], sub: "and recharge." },
+  { t0: 20.0, t1: 24.4, title: ["Enjoy time with family"], icon: "home", idea: true },
+  { t0: 24.4, t1: 28.8, title: ["Read a book you love"], icon: "book", idea: true },
+  { t0: 28.8, t1: 33.2, title: ["Get outside and play"], icon: "kite", idea: true },
+  { t0: 33.2, t1: 37.6, title: ["Rest well and sleep in"], icon: "moon", idea: true },
+  { t0: 37.6, t1: 42.0, title: ["Try something new"], icon: "spark", idea: true },
+  { t0: 42.0, t1: 48.2, title: ["Come back refreshed"], sub: "Term 2 is waiting for you!", subGold: true },
+];
+const END = 48.2, DURATION = 57;
+window.DURATION = DURATION;
+const IDEAS0 = 20.0, IDEAS1 = 42.0;
+
+// envelope: soft rise in, hold, soft fade out
+function env(t, t0, t1, inDur = 0.9, outDur = 0.7) {
+  const a = ease.outCubic(progress(t, t0, inDur)), b = 1 - ease.inCubic(progress(t, t1 - outDur, outDur));
+  return Math.min(a, b);
+}
+
+// ---------------- outside the window ----------------
+function rnd(seed) { let a = seed; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; }
+const FLAKES = (() => { const r = rnd(42); return [...Array(AR === "16x9" ? 110 : 120)].map(() => ({ x: r(), y: r(), s: 2 + r() * 5, v: 0.025 + r() * 0.05, ph: r() * TAU, big: r() > .9 })); })();
+const STARS = (() => { const r = rnd(7); return [...Array(40)].map(() => ({ x: r(), y: r() * .45, s: 1 + r() * 2.2, ph: r() * TAU })); })();
+function outside(t) {
+  let s = `<rect x="${G.x}" y="${G.y}" width="${G.w}" height="${G.h}" fill="url(#night)"/>`;
+  s += STARS.map(st => `<circle cx="${G.x + st.x * G.w}" cy="${G.y + st.y * G.h}" r="${st.s}" fill="#fff" opacity="${0.35 + 0.45 * (0.5 + 0.5 * S(t * 1.3 + st.ph))}"/>`).join("");
+  const [mx, my] = L.moon;
+  s += `<circle cx="${mx}" cy="${my}" r="130" fill="url(#moonGlow)"/><circle cx="${mx}" cy="${my}" r="58" fill="#f7f1dc"/>
+        <circle cx="${mx + 24}" cy="${my - 12}" r="52" fill="url(#night)" opacity=".0"/>
+        <circle cx="${mx - 18}" cy="${my + 10}" r="9" fill="#e8e0c6"/><circle cx="${mx + 14}" cy="${my - 16}" r="6" fill="#e8e0c6"/>`;
+  // snowy hills with small pines
+  const by = G.y + G.h;
+  s += `<path d="M ${G.x - 10} ${by - G.h * .2} Q ${G.x + G.w * .25} ${by - G.h * .32} ${G.x + G.w * .55} ${by - G.h * .2} Q ${G.x + G.w * .8} ${by - G.h * .1} ${G.x + G.w + 10} ${by - G.h * .24} L ${G.x + G.w + 10} ${by + 10} L ${G.x - 10} ${by + 10} Z" fill="${COL.hillD}"/>`;
+  const pine = (x, y, k) => `<path d="M ${x} ${y - 70 * k} L ${x - 26 * k} ${y - 20 * k} L ${x - 12 * k} ${y - 20 * k} L ${x - 32 * k} ${y + 12 * k} L ${x + 32 * k} ${y + 12 * k} L ${x + 12 * k} ${y - 20 * k} L ${x + 26 * k} ${y - 20 * k} Z" fill="${COL.pine}"/>
+     <path d="M ${x} ${y - 70 * k} L ${x - 12 * k} ${y - 48 * k} L ${x + 12 * k} ${y - 48 * k} Z" fill="#fff" opacity=".85"/>`;
+  s += pine(G.x + G.w * .18, by - G.h * .25, 1) + pine(G.x + G.w * .27, by - G.h * .27, .75) + pine(G.x + G.w * .82, by - G.h * .17, .9) + pine(G.x + G.w * .9, by - G.h * .18, .65);
+  s += `<path d="M ${G.x - 10} ${by - G.h * .09} Q ${G.x + G.w * .35} ${by - G.h * .2} ${G.x + G.w * .7} ${by - G.h * .08} Q ${G.x + G.w * .9} ${by - G.h * .03} ${G.x + G.w + 10} ${by - G.h * .1} L ${G.x + G.w + 10} ${by + 10} L ${G.x - 10} ${by + 10} Z" fill="${COL.hill}"/>`;
+  // snow: falls forever, each flake its own speed and sway
+  s += FLAKES.map(f => {
+    const y = G.y + ((f.y + t * f.v) % 1.05) * (G.h + 40) - 20, x = G.x + f.x * G.w + S(t * .9 + f.ph) * 14;
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${f.big ? f.s * 1.8 : f.s}" fill="#fff" opacity="${f.big ? .55 : .85}"/>`;
+  }).join("");
+  // frost in the lower corners of the glass
+  s += `<rect x="${G.x}" y="${G.y}" width="${G.w}" height="${G.h}" fill="url(#frost)"/>`;
+  return s;
+}
+
+// ---------------- the room ----------------
+function windowFrame() {
+  const outer = glassPath(L.fx, L.fy, L.fw, L.fh, L.r + L.inset), inner = glassPath(G.x, G.y, G.w, G.h, L.r);
+  return `<path d="${outer} ${inner}" fill="${COL.frame}" fill-rule="evenodd" filter="url(#soft)"/>
+    <path d="${inner}" fill="none" stroke="${COL.frameD}" stroke-width="4"/>`;
+}
+function sill() {
+  return `<g filter="url(#soft)"><rect x="${L.sillX0}" y="${L.sillY}" width="${L.sillX1 - L.sillX0}" height="54" rx="10" fill="${COL.frame}"/></g>
+    <rect x="${L.sillX0}" y="${L.sillY + 40}" width="${L.sillX1 - L.sillX0}" height="14" rx="6" fill="${COL.frameD}"/>`;
+}
+function lights(t) {
+  const n = AR === "16x9" ? 16 : 13, x0 = L.fx + 40, x1 = L.fx + L.fw - 40, y0 = L.fy + 22;
+  let wire = `M ${x0} ${y0}`, bulbs = "";
+  for (let i = 0; i < n; i++) {
+    const u = (i + .5) / n, x = x0 + (x1 - x0) * u;
+    const seg = (u * (n / 3)) % 1, y = y0 + 34 * S(Math.PI * seg) + 6;
+    wire += ` L ${x} ${y}`;
+    const tw = 0.6 + 0.4 * (0.5 + 0.5 * S(t * 2.2 + i * 1.9));
+    bulbs += `<circle cx="${x}" cy="${y + 12}" r="22" fill="#ffd98a" opacity="${(tw * .35).toFixed(2)}" filter="url(#glow)"/><ellipse cx="${x}" cy="${y + 12}" rx="7" ry="10" fill="${["#ffd98a", "#ffe6b0", "#f7c76a"][i % 3]}" opacity="${tw.toFixed(2)}"/>`;
+  }
+  return `<path d="${wire} L ${x1} ${y0}" stroke="#4a4030" stroke-width="2.5" fill="none" opacity=".8"/>${bulbs}`;
+}
+function props(t) {
+  const y = L.sillY, mx = L.mug, bx = L.books, px = L.pine;
+  const steam = [0, 1, 2].map(i => { const ph = t * .8 + i * 2.1; const o = 0.3 + 0.25 * S(ph);
+    return `<path d="M ${mx - 18 + i * 18} ${y - 112} q ${14 * S(ph)} -30 0 -60 q ${-14 * S(ph)} -30 0 -60" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity="${o.toFixed(2)}"/>`; }).join("");
+  return `${steam}
+    <g filter="url(#soft)"><path d="M ${mx - 50} ${y - 100} L ${mx - 44} ${y - 8} Q ${mx} ${y + 2} ${mx + 44} ${y - 8} L ${mx + 50} ${y - 100} Z" fill="${COL.mug}"/></g>
+    <ellipse cx="${mx}" cy="${y - 100}" rx="50" ry="12" fill="${COL.cocoa}"/><path d="M ${mx + 50} ${y - 80} q 34 4 30 34 q -4 24 -34 20" stroke="${COL.mug}" stroke-width="12" fill="none"/>
+    <path d="M ${mx - 40} ${y - 70} L ${mx + 40} ${y - 70}" stroke="#fff" stroke-width="6" opacity=".55"/><path d="M ${mx - 38} ${y - 55} L ${mx + 38} ${y - 55}" stroke="#fff" stroke-width="6" opacity=".55"/>
+    <g filter="url(#soft)">
+      <rect x="${bx - 90}" y="${y - 40}" width="180" height="40" rx="6" fill="${COL.book1}"/>
+      <rect x="${bx - 78}" y="${y - 76}" width="160" height="36" rx="6" fill="${COL.book3}"/>
+      <rect x="${bx - 70}" y="${y - 108}" width="140" height="32" rx="6" fill="${COL.book2}"/>
+    </g>
+    <path d="M ${bx - 90} ${y - 20} L ${bx + 90} ${y - 20} M ${bx - 78} ${y - 58} L ${bx + 82} ${y - 58}" stroke="#fff" stroke-width="3" opacity=".35"/>
+    <g filter="url(#soft)"><path d="M ${px - 34} ${y} L ${px - 28} ${y - 50} L ${px + 28} ${y - 50} L ${px + 34} ${y} Z" fill="#b9805a"/>
+      <path d="M ${px} ${y - 170} L ${px - 40} ${y - 95} L ${px - 22} ${y - 95} L ${px - 50} ${y - 50} L ${px + 50} ${y - 50} L ${px + 22} ${y - 95} L ${px + 40} ${y - 95} Z" fill="${COL.pine}"/></g>
+    <circle cx="${px}" cy="${y - 175}" r="9" fill="${COL.gold}"/>
+    ${[[-20, -80], [18, -110], [-8, -130], [26, -70]].map(([dx, dy], i) => `<circle cx="${px + dx}" cy="${y + dy}" r="5" fill="#ffd98a" opacity="${(0.6 + 0.4 * S(t * 2.6 + i * 2)).toFixed(2)}"/>`).join("")}`;
+}
+
+// ---------------- icons (gold line art that draws itself) ----------------
+function icon(kind, cx, cy, u) {
+  const d = u < 1 ? ` pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${(1 - u).toFixed(3)}"` : "";
+  const st = `stroke="${COL.gold}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"${d}`;
+  const g = (inner) => `<g transform="translate(${cx} ${cy})">${inner}</g>`;
+  if (kind === "tick") return g(`<circle r="62" ${st}/><path d="M -28 2 L -8 22 L 30 -20" ${st} stroke-width="9"/>`);
+  if (kind === "home") return g(`<path d="M -60 10 L 0 -48 L 60 10 M -44 -4 L -44 52 L 44 52 L 44 -4" ${st}/><path d="M 0 36 C -30 14 -26 -10 -10 -10 C -2 -10 0 -2 0 2 C 0 -2 2 -10 10 -10 C 26 -10 30 14 0 36 Z" ${st} stroke-width="5"/>`);
+  if (kind === "book") return g(`<path d="M 0 -30 Q -34 -46 -70 -36 L -70 40 Q -34 30 0 46 Q 34 30 70 40 L 70 -36 Q 34 -46 0 -30 Z M 0 -30 L 0 46" ${st}/><path d="M -54 -16 Q -30 -22 -14 -14 M -54 6 Q -30 0 -14 8 M 14 -14 Q 30 -22 54 -16 M 14 8 Q 30 0 54 6" ${st} stroke-width="4"/>`);
+  if (kind === "kite") return g(`<path d="M 0 -64 L 40 -10 L 0 40 L -40 -10 Z M 0 -64 L 0 40 M -40 -10 L 40 -10" ${st}/><path d="M 0 40 Q 20 60 0 78 Q -20 92 6 108" ${st} stroke-width="4"/>`);
+  if (kind === "moon") return g(`<path d="M 10 -58 A 58 58 0 1 0 54 26 A 46 46 0 1 1 10 -58 Z" ${st}/><path d="M 46 -46 l 4 10 l 10 4 l -10 4 l -4 10 l -4 -10 l -10 -4 l 10 -4 Z M 66 -8 l 2 6 l 6 2 l -6 2 l -2 6 l -2 -6 l -6 -2 l 6 -2 Z" ${st} stroke-width="3.5"/>`);
+  if (kind === "spark") return g(`<path d="M 0 -64 C 6 -20 20 -6 64 0 C 20 6 6 20 0 64 C -6 20 -20 6 -64 0 C -20 -6 -6 -20 0 -64 Z" ${st}/><path d="M 44 -46 l 0 18 M 35 -37 l 18 0 M -46 40 l 0 14 M -53 47 l 14 0" ${st} stroke-width="4"/>`);
+  return "";
+}
+
+// ---------------- messages on the glass ----------------
+function messages(t) {
+  let s = "";
+  // a small label while the five ideas play
+  const le = env(t, IDEAS0, IDEAS1, 0.9, 0.7);
+  if (le > 0) s += `<text x="${L.cx}" y="${L.label + (1 - le) * 14}" text-anchor="middle" font-family="Almarai" font-weight="800" font-size="${AR === "16x9" ? 34 : 36}" letter-spacing="3" fill="${COL.ice}" opacity="${le.toFixed(3)}">IDEAS FOR YOUR BREAK</text>`;
+  for (const b of BEATS) {
+    const e = env(t, b.t0, b.t1);
+    if (e <= 0) continue;
+    const rise = (1 - e) * 26;
+    const hasIcon = !!b.icon;
+    const ty = hasIcon ? L.title : L.titleNoIcon, sy = hasIcon ? L.sub : L.subNoIcon;
+    if (hasIcon) s += `<g opacity="${e.toFixed(3)}">${icon(b.icon, L.cx, L.icon + rise, ease.inOutSine(progress(t, b.t0 + .2, 1.1)))}</g>`;
+    const size = b.idea ? L.tSize * .82 : L.tSize;
+    b.title.forEach((line, i) => s += `<text x="${L.cx}" y="${ty + rise + i * size * 1.1}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${size}" fill="${COL.cream}" opacity="${e.toFixed(3)}" filter="url(#textGlow)">${esc(line)}</text>`);
+    if (b.sub) {
+      const e2 = Math.min(e, ease.outCubic(progress(t, b.t0 + .6, .9)));
+      s += `<text x="${L.cx}" y="${sy + rise + (b.title.length - 1) * size * 1.1}" text-anchor="middle" font-family="${b.subGold ? "El Messiri" : "Almarai"}" font-weight="${b.subGold ? 700 : 800}" font-size="${b.subGold ? L.sSize * 1.25 : L.sSize}" fill="${b.subGold ? COL.gold : COL.ice}" opacity="${e2.toFixed(3)}">${esc(b.sub)}</text>`;
+    }
+  }
+  return s;
+}
+
+// ---------------- school logo ----------------
+const LOGO_R = 1538 / 1213;
+function lockup(t) {
+  const o = Math.min(ease.inOutSine(progress(t, 0.6, 1.2)), 1 - ease.inOutSine(progress(t, END, 1.0)));
+  if (o <= 0) return "";
+  const w = L.lockW, h = w * LOGO_R, x = AR === "16x9" ? 40 : 36, y = AR === "16x9" ? 30 : 40, tx = x + w + 18;
+  const name = AR === "16x9"
+    ? `<text x="${tx}" y="${y + h / 2 + 11}" font-family="El Messiri" font-weight="700" font-size="32" fill="${COL.cream}">Ellesmere College Riyadh</text>`
+    : `<text x="${tx}" y="${y + h / 2 - 6}" font-family="El Messiri" font-weight="700" font-size="34" fill="${COL.cream}">Ellesmere College</text>
+       <text x="${tx}" y="${y + h / 2 + 34}" font-family="El Messiri" font-weight="700" font-size="34" fill="${COL.gold}">Riyadh</text>`;
+  return `<g opacity="${o.toFixed(3)}"><g filter="url(#logoLift)"><image href="logo.png" x="${x}" y="${y}" width="${w}" height="${h}"/></g>${name}</g>`;
+}
+function ending(t) {
+  const u = ease.outCubic(progress(t, END + .4, 1.4));
+  if (u <= 0) return "";
+  const n = ease.outCubic(progress(t, END + 1.3, 1.0)), m = ease.outCubic(progress(t, END + 2.2, 1.2));
+  const cw = AR === "16x9" ? 150 : 250, ch = cw * LOGO_R;
+  const top = AR === "16x9" ? G.y + 72 : G.y + 210;
+  const nameY = top + ch + (AR === "16x9" ? 62 : 78), lineY = nameY + 34, msgY = lineY + (AR === "16x9" ? 98 : 120);
+  const msg = AR === "16x9" ? [`Enjoy your winter break!`] : [`Enjoy your`, `winter break!`];
+  return `<circle cx="${L.cx}" cy="${top + ch / 2}" r="${cw * 1.05}" fill="url(#crestGlow)" opacity="${u.toFixed(3)}"/>
+    <g opacity="${u.toFixed(3)}" transform="translate(${L.cx} ${top + ch / 2}) scale(${0.94 + 0.06 * u}) translate(${-L.cx} ${-(top + ch / 2)})"><g filter="url(#logoLift)"><image href="logo.png" x="${L.cx - cw / 2}" y="${top}" width="${cw}" height="${ch}"/></g></g>
+    <text x="${L.cx}" y="${nameY + (1 - n) * 16}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 50 : 56}" fill="${COL.gold}" opacity="${n.toFixed(3)}">Ellesmere College Riyadh</text>
+    <path d="M ${L.cx - 80} ${lineY} L ${L.cx + 80} ${lineY}" stroke="${COL.gold}" stroke-width="2" opacity="${n.toFixed(3)}"/>
+    ${msg.map((line, i) => `<text x="${L.cx}" y="${msgY + i * 100 + (1 - m) * 20}" text-anchor="middle" font-family="El Messiri" font-weight="700" font-size="${AR === "16x9" ? 88 : 96}" fill="${COL.cream}" opacity="${m.toFixed(3)}" filter="url(#textGlow)">${line}</text>`).join("")}`;
+}
+
+// ---------------- frame ----------------
+function scene(t) {
+  const z = 1 + 0.035 * ease.inOutSine(progress(t, 0, DURATION));          // a very slow push-in
+  const fade = 1 - ease.inOutSine(progress(t, 0, 1.6));                     // gentle fade in from navy
+  return `<defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${COL.skyT}"/><stop offset="1" stop-color="${COL.skyB}"/></linearGradient>
+    <radialGradient id="moonGlow"><stop offset="0" stop-color="#fff6d8" stop-opacity=".45"/><stop offset="1" stop-color="#fff6d8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="crestGlow"><stop offset="0" stop-color="#fdf3d6" stop-opacity=".22"/><stop offset="1" stop-color="#fdf3d6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="frost" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".18" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="wall" cx=".5" cy=".42" r=".8"><stop offset="0" stop-color="#2a3170"/><stop offset=".55" stop-color="${COL.wall}"/><stop offset="1" stop-color="${COL.wallD}"/></radialGradient>
+    <radialGradient id="warm" cx=".5" cy=".15" r=".7"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".16"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient>
+    <clipPath id="glassClip"><path d="${glassPath(G.x, G.y, G.w, G.h, L.r)}"/></clipPath>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#05071a" flood-opacity=".45"/></filter>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="textGlow" x="-10%" y="-40%" width="120%" height="180%"><feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#9fc3ff" flood-opacity=".35"/></filter>
+    <filter id="logoLift" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#fdf3d6" flood-opacity=".45"/><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000" flood-opacity=".35"/></filter>
+  </defs>
+  <g transform="translate(${W / 2 * (1 - z)} ${H / 2 * (1 - z)}) scale(${z})">
+    <rect x="-100" y="-100" width="${W + 200}" height="${H + 200}" fill="url(#wall)"/>
+    <rect x="-100" y="-100" width="${W + 200}" height="${H + 200}" fill="url(#warm)"/>
+    <g clip-path="url(#glassClip)">${outside(t)}${messages(t)}${ending(t)}</g>
+    ${windowFrame()}${lights(t)}${sill()}${props(t)}
+  </g>
+  ${lockup(t)}
+  <rect width="${W}" height="${H}" fill="${COL.wallD}" opacity="${fade.toFixed(3)}"/>`;
+}
+
+window.READY = Promise.all([document.fonts.load('700 80px "El Messiri"', "Term"), document.fonts.load('800 40px Almarai', "Be")]).then(() => document.fonts.ready).then(() => {
+  window.setTime = (t) => { svg.innerHTML = scene(t); };
+  setTime(Number(Q.get("t") || 10));
+});
+</script>
+</body>
+</html>
