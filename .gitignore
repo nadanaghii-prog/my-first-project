@@ -2,3 +2,4 @@ videos/*/music.wav
 node_modules/
 .hyperframes/
 videos/*/timeline.json
+videos/*/sfx.wav
