@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pot Steam</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; }
+  #stage { width: 1080px; height: 1920px; display: block; }
+</style>
+</head>
+<body>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 941 1672" preserveAspectRatio="none" width="1080" height="1920"></svg>
+<script>
+/* Pot Steam — brings the owner's still (source.png, untouched) to life:
+ *   bubbles rise in the pudding and pop (rings spread and fade), drawn in perspective, clear of the spoon;
+ *   soft steam puffs rise, widen and fade, shaped by drifting turbulence so they look wispy;
+ *   the blue gas flame flickers. Coordinates are in the source image's pixels (941 x 1672).
+ * Seamless loop: every motion repeats exactly every DURATION seconds.
+ */
+const DURATION = 12;
+window.DURATION = DURATION;
+const S = Math.sin, TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+function rnd(seed) { let a = seed; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; }
+
+// pudding surface (ellipse) and the spoon to avoid
+const SURF = { cx: 575, cy: 742, rx: 205, ry: 72 };
+const inSpoon = (x, y) => x > 625 && x < 760 && y < 735;
+
+// ---------------- bubbles ----------------
+const BUBBLES = (() => {
+  const r = rnd(11), list = [];
+  while (list.length < 30) {
+    const a = r() * TAU, d = Math.sqrt(r());
+    const x = SURF.cx + Math.cos(a) * SURF.rx * d, y = SURF.cy + Math.sin(a) * SURF.ry * d;
+    if (inSpoon(x, y)) continue;
+    const period = 1.6 + r() * 2.4;                       // each bubble re-forms on its own rhythm
+    list.push({ x, y, r: 11 + r() * 13, period: DURATION / Math.max(1, Math.round(DURATION / period)), ph: r() });
+  }
+  return list;
+})();
+// A bubble is drawn as light and shadow over the real pudding (not an opaque ball), so the texture
+// shows through and the surface itself seems to swell: a lit cap (screen), a shaded lower rim (multiply).
+function bubbles(t) {
+  let light = "", shade = "";
+  for (const b of BUBBLES) {
+    const u = (((t / b.period) + b.ph) % 1);
+    const grow = 0.55, pop = 0.68;
+    const depth = 0.75 + 0.25 * ((b.y - (SURF.cy - SURF.ry)) / (2 * SURF.ry));
+    const R = b.r * depth;
+    if (u < pop) {
+      const k = u < grow ? Math.sin((u / grow) * Math.PI / 2) : 1 + 0.07 * Math.sin((u - grow) / (pop - grow) * TAU * 2);
+      const rr = R * k, ry = rr * 0.62, cy = b.y - ry * .2;
+      shade += `<path d="M ${b.x - rr} ${cy} A ${rr} ${ry} 0 0 0 ${b.x + rr} ${cy}" fill="none" stroke="#a5804e" stroke-width="${Math.max(2, rr * .22)}" stroke-linecap="round" opacity=".5"/>`;
+      light += `<ellipse cx="${b.x}" cy="${cy - ry * .15}" rx="${rr * .92}" ry="${ry * .78}" fill="url(#cap)"/>
+                <ellipse cx="${b.x - rr * .3}" cy="${cy - ry * .45}" rx="${rr * .22}" ry="${ry * .16}" fill="#fff" opacity=".8"/>`;
+    } else {
+      const k = (u - pop) / (1 - pop);
+      if (k > 0.6) continue;
+      const q = k / 0.6, rr = R * (1 + q * 1.8), ry = rr * 0.55;
+      if (q < .45) shade += `<ellipse cx="${b.x}" cy="${b.y}" rx="${R * .8 * (1 - q)}" ry="${R * .4 * (1 - q)}" fill="#a5804e" opacity="${(0.3 * (1 - q / .45)).toFixed(2)}"/>`;
+      shade += `<ellipse cx="${b.x}" cy="${b.y + 1}" rx="${rr}" ry="${ry}" fill="none" stroke="#a5804e" stroke-width="${3 * (1 - q)}" opacity="${(0.25 * (1 - q)).toFixed(2)}"/>`;
+      light += `<ellipse cx="${b.x}" cy="${b.y - 1.5}" rx="${rr * .97}" ry="${ry * .95}" fill="none" stroke="#fff6e4" stroke-width="${2.5 * (1 - q)}" opacity="${(0.45 * (1 - q)).toFixed(2)}"/>`;
+    }
+  }
+  return `<g style="mix-blend-mode:multiply" filter="url(#bubSoft)">${shade}</g><g style="mix-blend-mode:screen" filter="url(#bubSoft)">${light}</g>`;
+}
+
+// ---------------- steam ----------------
+const PUFFS = (() => {
+  const r = rnd(5), list = [];
+  for (let i = 0; i < 70; i++) {
+    const x0 = SURF.cx - 150 + r() * 300;
+    list.push({ x0, life: 3.2 + r() * 2.2, ph: r(), drift: (r() - .5) * 60, sway: 10 + r() * 22, swf: .5 + r() * .6, swph: r() * TAU, size: .7 + r() * .6 });
+  }
+  return list;
+})();
+function steam(t) {
+  let s = "";
+  for (const p of PUFFS) {
+    const life = DURATION / Math.max(1, Math.round(DURATION / p.life));
+    const u = ((t / life) + p.ph) % 1;
+    const rise = 520 * (u + 0.12 * u * u);                     // slows a little near the top
+    const x = p.x0 + p.drift * u + S(t * TAU / DURATION * Math.round(p.swf * 3 + 1) + p.swph) * p.sway * u;
+    const y = SURF.cy - 30 - rise;
+    const R = (18 + 70 * u) * p.size;
+    const a = Math.min(u / 0.18, 1) * Math.pow(1 - u, 1.6) * 0.28;
+    s += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${R.toFixed(1)}" ry="${(R * 1.25).toFixed(1)}" fill="#ffffff" opacity="${a.toFixed(3)}"/>`;
+  }
+  return s;
+}
+
+// ---------------- flame ----------------
+function flame(t) {
+  let s = "";
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const x = 455 + i * 27, f = 0.55 + 0.45 * (0.5 + 0.5 * S(t * TAU * (2 + (i % 3)) / 1 + i * 1.7)) * (0.7 + 0.3 * S(t * TAU * 5 + i));
+    const h = 22 + 12 * f;
+    s += `<path d="M ${x - 9} 1098 Q ${x - 6 + 3 * S(t * 9 + i)} ${1098 - h * .6} ${x + 2 * S(t * 11 + i)} ${1098 - h} Q ${x + 6} ${1098 - h * .5} ${x + 9} 1098 Z" fill="#5a8dff" opacity="${(0.25 + 0.3 * f).toFixed(2)}"/>`;
+  }
+  const g = 0.75 + 0.25 * S(t * TAU * 3) * S(t * TAU * 1.3 + 1);
+  return `<ellipse cx="565" cy="1088" rx="150" ry="26" fill="url(#flameGlow)" opacity="${g.toFixed(2)}"/>${s}`;
+}
+
+function scene(t) {
+  return `<defs>
+    <filter id="steamSoft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feTurbulence type="fractalNoise" baseFrequency=".012 .02" numOctaves="2" seed="4" result="n"/>
+      <feOffset in="n" dx="0" dy="${(-(t / DURATION) * 600) % 600}" result="no"/>
+      <feTile in="no" result="nt"/>
+      <feDisplacementMap in="b" in2="nt" scale="70" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="flameBlur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+    <radialGradient id="flameGlow"><stop offset="0" stop-color="#7fb0ff" stop-opacity=".55"/><stop offset="1" stop-color="#3f6cff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="cap" cx=".42" cy=".35" r=".7"><stop offset="0" stop-color="#fff8e8" stop-opacity=".95"/><stop offset=".65" stop-color="#fff4dc" stop-opacity=".35"/><stop offset="1" stop-color="#fff4dc" stop-opacity="0"/></radialGradient>
+    <filter id="bubSoft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.1"/></filter>
+    <clipPath id="surf"><ellipse cx="${SURF.cx}" cy="${SURF.cy}" rx="${SURF.rx + 18}" ry="${SURF.ry + 12}"/></clipPath>
+  </defs>
+  <image href="source.png" x="0" y="0" width="941" height="1672"/>
+  <g style="mix-blend-mode:screen" filter="url(#flameBlur)">${flame(t)}</g>
+  <g clip-path="url(#surf)">${bubbles(t)}</g>
+  <g filter="url(#steamSoft)">${steam(t)}</g>`;
+}
+
+const svg = document.getElementById("stage");
+window.setTime = (t) => { svg.innerHTML = scene(t % DURATION); };
+const img = new Image(); img.src = "source.png";
+window.READY = img.decode().then(() => setTime(Number(new URLSearchParams(location.search).get("t") || 3)));
+</script>
+</body>
+</html>
