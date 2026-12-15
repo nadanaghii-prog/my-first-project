@@ -53,7 +53,7 @@ def lowpass_fft(x, cut, n=None):
 
 # bubbles
 for p in EV["pops"]:
-    s = blub(p["r"]) * 0.11 * (p["r"] / 18) * rng.uniform(0.55, 1.0)
+    s = blub(p["r"]) * 0.17 * (p["r"] / 18) * rng.uniform(0.55, 1.0)
     pan = np.clip((p["x"] - 575) / 300, -1, 1) * 0.6
     add_wrapped(left, s * np.sqrt((1 - pan) / 2), p["t"])
     add_wrapped(right, s * np.sqrt((1 + pan) / 2), p["t"])
@@ -73,7 +73,7 @@ right += band(45, 240) * (1 + 0.12 * np.sin(2 * np.pi * t * (6 / DUR) + 1)) * 0.
 # soften everything: nothing bright or sharp
 left, right = lowpass_fft(left, 2800), lowpass_fft(right, 2800)
 peak = max(np.max(np.abs(left)), np.max(np.abs(right)))
-left, right = left / peak * 0.7, right / peak * 0.7          # about -3 dBFS peak, calm overall
+left, right = left / peak * 0.85, right / peak * 0.85        # about -1.4 dBFS peak
 st = np.stack([left, right], axis=1)
 with wave.open(sys.argv[1], "wb") as w:
     w.setnchannels(2)
